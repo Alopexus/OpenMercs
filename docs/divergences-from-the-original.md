@@ -47,6 +47,57 @@ includes the story's last battle, whose loss the original rewards with the story
 No `RULE`. **In the original** the DropShip holds 200 critical slots of parts and refuses the next purchase, part
 taken off or salvage past them. **Here** it holds 4,000, the most a co-operative player's Mechlab can be sent, and the
 screens show what is used and not what it is out of. **To put the original's back**: `career::DROPSHIP_CAPACITY_SLOTS`.
+## An AI actor that gets nowhere backs off and goes round, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0331](decisions/0331-an-ai-actor-that-gets-nowhere-backs-off-and-goes-round.md), `RULE` version 157, Enhanced's
+column. **In the original** an AI vehicle held against a hill or a wall drives on at it until its orders change, and a
+hovercraft cannot back away at all: `iva1scn1`'s Savannah Masters stood against its hills for minutes. **Here**,
+Enhanced's backs off after three seconds and goes round, whatever holds it. **Classic's press on**, as the original's.
+**To put it back**: `MERCS_WAY_OUT=presses`. **To have it in Classic**: `MERCS_WAY_OUT=backs-off`.
+
+## A mission takes the lancemates its briefing allows, and MAS7's stand clear, both presets, 2026-12-24 — built, unflown
+
+[ADR 0330](decisions/0330-a-mission-takes-the-lancemates-its-briefing-allows.md). **In the original** a mission's
+briefing allows none, one or two lancemates; a lance over the limit is unassigned without a word on the way to the
+mission and refused after. **Here** the limit is the original's where it is none (Solaris, `SIG2` to `SIG4`, `OUT1` to
+`OUT3`, `MCC4`, `SPA3`) or one (fifteen contracts); the lance is cut to it at the launch, the first assigned flying, and
+the screens before the launch say who stays. Everywhere else three lancemates fly, where the original stops at two. In
+co-op the other players always fly. This has no switch.
+
+`MAS7CAM1`'s scene names a formation and does not load it, in every release, so in the original a lancemate starts
+inside the player. **Here** (`RULE` version 156, both columns) he stands 120 m behind. **To put it back**:
+`MERCS_SCENE_FORMATIONS=authored`.
+
+## The Clans' Jenner is the Jenner IIC, both presets, 2026-12-23 — built, unflown
+
+[ADR 0329](decisions/0329-the-clans-jenner-is-the-jenner-iic.md), `RULE` version 155, both columns. **In the
+original**, every release, one Mech of the enemy lance in `MAS6CAM1` carries the Jenner IIC's weapons on the Inner
+Sphere Jenner's body. **Here** it is a Jenner IIC throughout. No other mission has the fault, and no generated contract.
+**To put it back**: `MERCS_CLAN_JENNER=isjenner`.
+
+## sol1's champions start in their caves, both presets, 2026-12-23 — built, unflown
+
+[ADR 0328](decisions/0328-sol1s-champions-start-in-their-caves.md), `RULE` version 154, both columns. **In the
+original** the three releases differ: the DOS release and Titanium's 8-bit build start each of `sol1scn1`'s three
+champions in a cave of its own, and Titanium's 16-bit build starts them inside one another in the middle of the arena.
+This project reads the 16-bit archive. **Here** they start in the caves. **To put the 16-bit build's back**:
+`MERCS_ARENA_STARTS=titanium`.
+
+## A fighter or a helicopter without its engines comes down, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0325](decisions/0325-a-fighter-without-its-engines-comes-down.md), `RULE` version 153, Enhanced's column. **In
+the original** an aerotech fighter or a helicopter whose engine is shot off stops and hangs in the air, alive, until it is shot again.
+**Here**, Enhanced's keeps its speed, falls, and is destroyed where it meets the ground, the kill that of whoever shot
+the engine off. A helicopter does the same, more steeply and turning, its rotor running down. In space a craft hangs
+as before, and so do DropShips everywhere. **Classic's hangs**, as the original's. **To put it back**: `MERCS_ENGINE_LOSS=hovers`. **To have it in Classic**: `MERCS_ENGINE_LOSS=crashes`.
+
+## A mission goes on when the DropShip it waits for is lost, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0324](decisions/0324-a-mission-goes-on-when-its-dropship-is-lost.md), `RULE` version 152, Enhanced's column.
+**In the original** `SIG1CAM1`'s two Clan stars are sent when their DropShips arrive, and the mission ends when one star
+is destroyed; with both DropShips shot down first, or their engines shot off, nothing can end it. **Here**, Enhanced
+sends each star when its DropShip would have arrived. No other mission is touched. **Classic waits**, as the original.
+**To put it back**: `MERCS_CRAFT_ARRIVALS=awaited`.
 
 ## A hired aerotech flies with the lance, in both presets, 2026-12-23 — built, unflown
 
@@ -5510,6 +5561,8 @@ the GPU plan.
 | `MERCS_MASC=online` | under Classic, a pilot's MASC is MechWarrior Online's, Enhanced's column |
 | `MERCS_TRAP_MARKERS=windows` | in both presets, lut1scn1's two Boom groups stand at their own markers, 1,300 m east of the dummy Atlases, as both Windows releases place them, the rule before `RULE` 146: the trap's blast hurts nobody |
 | `MERCS_TRAP_MARKERS=full` | in both presets, lut1scn1's two Boom groups stand on the dummy Atlases with the nuke effect's whole splash, as the DOS release has them: its spreading fire, about 500 m in ten seconds, destroys the Loki, the LineBacker and the four Elementals too, and the player at his start (18.3 s) or backing away at full throttle (19.8 s) |
+| `MERCS_CLAN_JENNER=isjenner` | in both presets, dom1scn1's Clan Jenner stands on the Inner Sphere Jenner's chassis, as every release has it, the rule before `RULE` 155 |
+| `MERCS_ARENA_STARTS=titanium` | in both presets, sol1scn1's three champions start together in the middle of the arena, as the 16-bit Titanium archive places them, the rule before `RULE` 154 |
 | `MERCS_AMMUNITION_CREDIT=victim` | an ammunition explosion's blast, and a death it causes, credited to the exploding Mech itself (nobody's tally), this project's before G12, not to whoever's blow set the bin off, both builds' (a lever only; no career stores it) |
 | `MERCS_WORLD_COLLISION=before` | the world's collision as before `RULE` 55: a destroyed static's colliders still swept and its surfaces still stood on (mcc1's destroyed wall sections still block), and a polygon of either facing stood on (an actor set on spa3's overhanging cave walls and walked out through them) |
 | `MERCS_UNBOUND_TARGETS=pending` | a mission record that bound no target kept pending for good, this project's before `RULE` 61, not answered on its first evaluation as both builds answer it: spa3scn1 and bet3scn1 never end with their hostiles dead (spa3's nuke fails it at four minutes), mcc1's raiders stand 35 s, and mcc7's POW camp protects bind nothing; `MERCS_UNBOUND_TARGETS=recovered` answers it as both builds, a protect that guards nothing failing at once (mcc7's two at the first second) |

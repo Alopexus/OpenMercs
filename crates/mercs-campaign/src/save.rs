@@ -45,24 +45,25 @@ use crate::career::{
 };
 use crate::ruleset::{
     ActorGravity, ActorGround, ActorRest, AiAim, AiBackoff, AiGroupFire, AiHold, AiLead,
-    AiLineOfFire, AiProbe, AiReach, AiStandoff, AiSteering, AntiMissile, ArmourFacing, BotReact,
-    Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftClimb, CraftCourse, CraftDefence,
-    CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard, DebrisGravity,
-    DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards, EffectDepth,
-    EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks,
-    FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredConduct, HiredFighter,
-    HiredModel, HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee,
-    LeadRise, LeaderSelector, LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait,
-    MechModels, MekJoin, MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock,
-    MissileSight, MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs,
-    ObstacleSide, OpenBoxes, OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround,
-    PathKeepOff, PathRepairs, PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor,
-    Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes,
-    SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement,
-    SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
-    StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles,
-    TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush,
-    WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
+    AiLineOfFire, AiProbe, AiReach, AiStandoff, AiSteering, AntiMissile, ArenaStarts, ArmourFacing,
+    BotReact, Buz1Mesa, ChassisRoots, ClanJenner, CornerMarks, CosmeticDraws, CraftArrivals,
+    CraftClimb, CraftCourse, CraftDefence, CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail,
+    DamageShade, DeathCard, DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg,
+    EffectCards, EffectDepth, EmptySections, EngineLoss, EntryFlags, Fades, Falls, FlamerHeatCap,
+    FlyerClass, FlyerContact, FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow,
+    HeldWake, HiredConduct, HiredFighter, HiredModel, HoverStrafe, HudStyle, HullAlignment,
+    JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LeaderSelector, LegLoss, LightLaw,
+    MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin, MissileAgility,
+    MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
+    NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
+    PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation,
+    ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SceneFormations, SealedBoxes,
+    SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack,
+    Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd,
+    SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive,
+    TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes,
+    UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace,
+    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1155,7 +1156,37 @@ const HEAD_VERSION: u16 = 1;
 /// player's group's, 2 every group's, the original's (both columns 1; ADR
 /// 0323). A save that predates it takes its column's. **A recording that
 /// predates it replays as flown**: nobody's.
-const RULESET_VERSION: u16 = 151;
+/// 152 (a player destroyed `sig1scn1`'s DropShips and nothing could end the
+/// mission) appends one byte: **whether an order that waits for a lost
+/// DropShip goes on**, 0 never, 1 when it would have arrived (Classic 0,
+/// Enhanced 1; ADR 0324). A save that predates it takes its column's. **A
+/// recording that predates it replays as flown**: it waits.
+/// 153 (a fighter whose engines are shot out hung in the air for good)
+/// appends one byte: **what an aerotech fighter without its engines does**,
+/// 0 it hovers, 1 it comes down and is destroyed (Classic 0, Enhanced 1; ADR
+/// 0325). A save that predates it takes its column's. **A recording that
+/// predates it replays as flown**: it hovers.
+/// 154 (sol1scn1's three champions started together in the middle of the
+/// arena) appends one byte: **where they start**, 0 the 16-bit Titanium
+/// archive's markers, 1 the DOS release's, each in its cave (both columns 1;
+/// ADR 0328). A save that predates it takes its column's. **A recording that
+/// predates it replays as flown**: in the middle.
+/// 155 (dom1scn1's Clan Mech stood on the Inner Sphere Jenner's chassis)
+/// appends one byte: **which chassis a Clan Jenner stands on**, 0 the one its
+/// record names, 1 the Jenner IIC's (both columns 1; ADR 0329). A save that
+/// predates it takes its column's. **A recording that predates it replays as
+/// flown**: the Inner Sphere's.
+/// 156 (on wou1scn1 every lancemate started inside the player, who could not
+/// walk away) appends one byte: **whether a scene that loads no formations
+/// has the archive's standard ones**, 0 no, 1 yes (both columns 1; ADR 0330).
+/// A save that predates it takes its column's. **A recording that predates it
+/// replays as flown**: without.
+/// 157 (iva1scn1's Savannah Masters stuck on its hills) appends one byte:
+/// **what an AI ground actor does that drives and gets nowhere**, 0 it
+/// presses on (Classic's), 1 it backs off and goes round (Enhanced's; ADR
+/// 0331). A save that predates it takes its column's. **A recording that
+/// predates it replays as flown**: pressing on.
+const RULESET_VERSION: u16 = 157;
 /// The version from which a hired aerotech pilot flies in Classic's column
 /// too (`RULE` 150).
 const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
@@ -2613,6 +2644,42 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         LeaderSelector::PlayersGroup => 1,
         LeaderSelector::EveryGroup => 2,
     });
+    // Version 152: one byte. 0 an order that waits for a lost DropShip
+    // waits for good, 1 it goes on (`mercs_sim::craft_arrivals`).
+    body.u8(match rules.craft_arrivals {
+        CraftArrivals::Awaited => 0,
+        CraftArrivals::Granted => 1,
+    });
+    // Version 153: one byte. 0 a fighter without its engines hovers, 1 it
+    // crashes (`mercs_sim::engine_loss`).
+    body.u8(match rules.engine_loss {
+        EngineLoss::Hovers => 0,
+        EngineLoss::Crashes => 1,
+    });
+    // Version 154: one byte. 0 sol1's champions start in the middle of the
+    // arena, 1 in their caves (`mercs_sim::arena_starts`).
+    body.u8(match rules.arena_starts {
+        ArenaStarts::Titanium => 0,
+        ArenaStarts::Dos => 1,
+    });
+    // Version 155: one byte. 0 a Clan Jenner stands on the Inner Sphere's
+    // chassis, 1 on the Jenner IIC's (`mercs_sim::clan_jenner`).
+    body.u8(match rules.clan_jenner {
+        ClanJenner::InnerSphere => 0,
+        ClanJenner::Iic => 1,
+    });
+    // Version 156: one byte. 0 a scene that loads no formations has none, 1
+    // the standard ones (`mercs_sim::scene_formations`).
+    body.u8(match rules.scene_formations {
+        SceneFormations::Authored => 0,
+        SceneFormations::Standard => 1,
+    });
+    // Version 157: one byte. 0 an actor that gets nowhere presses on, 1 it
+    // backs off and goes round (`mercs_sim::way_out`).
+    body.u8(match rules.way_out {
+        WayOut::Presses => 0,
+        WayOut::BacksOff => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3225,6 +3292,30 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 151: the leader's selector was world slot 1.
     if version < 151 {
         ruleset.rules.leader_selector = LeaderSelector::WorldSlot;
+    }
+    // Flown before version 152: no lost arrival granted.
+    if version < 152 {
+        ruleset.rules.craft_arrivals = CraftArrivals::Awaited;
+    }
+    // Flown before version 153: a fighter without its engines hovers.
+    if version < 153 {
+        ruleset.rules.engine_loss = EngineLoss::Hovers;
+    }
+    // Flown before version 154: sol1's champions start in the middle.
+    if version < 154 {
+        ruleset.rules.arena_starts = ArenaStarts::Titanium;
+    }
+    // Flown before version 155: a Clan Jenner is the Inner Sphere's.
+    if version < 155 {
+        ruleset.rules.clan_jenner = ClanJenner::InnerSphere;
+    }
+    // Flown before version 156: wou1's lance had no formation.
+    if version < 156 {
+        ruleset.rules.scene_formations = SceneFormations::Authored;
+    }
+    // Flown before version 157: an actor that gets nowhere presses on.
+    if version < 157 {
+        ruleset.rules.way_out = WayOut::Presses;
     }
     Ok(ruleset)
 }
@@ -4620,6 +4711,24 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.hired_model
         },
+        // Nor, from before 152, the grant of a lost arrival.
+        craft_arrivals: if version < 152 {
+            Rules::CLASSIC.craft_arrivals
+        } else {
+            ruleset.rules.craft_arrivals
+        },
+        // Nor, from before 153, the crash of a fighter without its engines.
+        engine_loss: if version < 153 {
+            Rules::CLASSIC.engine_loss
+        } else {
+            ruleset.rules.engine_loss
+        },
+        // Nor, from before 157, the way out of an actor that gets nowhere.
+        way_out: if version < 157 {
+            Rules::CLASSIC.way_out
+        } else {
+            ruleset.rules.way_out
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4633,6 +4742,9 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.hired_fighter = as_classic_now.hired_fighter;
         ruleset.rules.hired_conduct = as_classic_now.hired_conduct;
         ruleset.rules.hired_model = as_classic_now.hired_model;
+        ruleset.rules.craft_arrivals = as_classic_now.craft_arrivals;
+        ruleset.rules.engine_loss = as_classic_now.engine_loss;
+        ruleset.rules.way_out = as_classic_now.way_out;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -5064,6 +5176,12 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         hired_conduct: Rules::ENHANCED.hired_conduct,
         hired_model: Rules::ENHANCED.hired_model,
         leader_selector: Rules::ENHANCED.leader_selector,
+        craft_arrivals: Rules::ENHANCED.craft_arrivals,
+        engine_loss: Rules::ENHANCED.engine_loss,
+        arena_starts: Rules::ENHANCED.arena_starts,
+        clan_jenner: Rules::ENHANCED.clan_jenner,
+        scene_formations: Rules::ENHANCED.scene_formations,
+        way_out: Rules::ENHANCED.way_out,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6519,6 +6637,66 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 152: whether a lost arrival is granted.
+    let craft_arrivals = if version >= 152 {
+        Some(cursor.code("craft arrivals", |c| match c {
+            0 => Some(CraftArrivals::Awaited),
+            1 => Some(CraftArrivals::Granted),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 153: what a fighter without its engines does.
+    let engine_loss = if version >= 153 {
+        Some(cursor.code("engine loss", |c| match c {
+            0 => Some(EngineLoss::Hovers),
+            1 => Some(EngineLoss::Crashes),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 154: where sol1's champions start.
+    let arena_starts = if version >= 154 {
+        Some(cursor.code("arena starts", |c| match c {
+            0 => Some(ArenaStarts::Titanium),
+            1 => Some(ArenaStarts::Dos),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 155: which chassis a Clan Jenner stands on.
+    let clan_jenner = if version >= 155 {
+        Some(cursor.code("clan jenner", |c| match c {
+            0 => Some(ClanJenner::InnerSphere),
+            1 => Some(ClanJenner::Iic),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 156: whether a scene without formations has the standard ones.
+    let scene_formations = if version >= 156 {
+        Some(cursor.code("scene formations", |c| match c {
+            0 => Some(SceneFormations::Authored),
+            1 => Some(SceneFormations::Standard),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 157: what an actor that gets nowhere does.
+    let way_out = if version >= 157 {
+        Some(cursor.code("way out", |c| match c {
+            0 => Some(WayOut::Presses),
+            1 => Some(WayOut::BacksOff),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6676,6 +6854,12 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         hired_conduct: hired_conduct.unwrap_or(Rules::CLASSIC.hired_conduct),
         hired_model: hired_model.unwrap_or(Rules::CLASSIC.hired_model),
         leader_selector: leader_selector.unwrap_or(Rules::CLASSIC.leader_selector),
+        craft_arrivals: craft_arrivals.unwrap_or(Rules::CLASSIC.craft_arrivals),
+        engine_loss: engine_loss.unwrap_or(Rules::CLASSIC.engine_loss),
+        arena_starts: arena_starts.unwrap_or(Rules::CLASSIC.arena_starts),
+        clan_jenner: clan_jenner.unwrap_or(Rules::CLASSIC.clan_jenner),
+        scene_formations: scene_formations.unwrap_or(Rules::CLASSIC.scene_formations),
+        way_out: way_out.unwrap_or(Rules::CLASSIC.way_out),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6794,6 +6978,12 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         hired_conduct: hired_conduct.unwrap_or(column.hired_conduct),
         hired_model: hired_model.unwrap_or(column.hired_model),
         leader_selector: leader_selector.unwrap_or(column.leader_selector),
+        craft_arrivals: craft_arrivals.unwrap_or(column.craft_arrivals),
+        engine_loss: engine_loss.unwrap_or(column.engine_loss),
+        arena_starts: arena_starts.unwrap_or(column.arena_starts),
+        clan_jenner: clan_jenner.unwrap_or(column.clan_jenner),
+        scene_formations: scene_formations.unwrap_or(column.scene_formations),
+        way_out: way_out.unwrap_or(column.way_out),
         ..rules
     };
     let as_classic = Presentation {
@@ -7759,8 +7949,11 @@ mod tests {
     /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
     /// From `0xdb0d_fce4_1e5b_fbbc` by version 150's byte, his conduct.
     /// From `0x8cc6_f016_8c82_ab53` by version 151's byte, the leader.
-    /// From `0x67cb_a578_cd2d_313a` by version 150's column, he evades.
-    const FIXTURE_FINGERPRINT: u64 = 0xcc49_7be9_2c2a_4b8c;
+    /// From `0x67cb_a578_cd2d_313a` by the four bytes of versions 152 to 155.
+    /// From `0xba8e_8c10_0c0a_ea5e` by version 156's byte, the formations.
+    /// From `0x8a27_74eb_cfa9_f645` by version 157's byte, the way out.
+    /// From `0x632b_3789_5c67_c154` by version 150's column, he evades in his own.
+    const FIXTURE_FINGERPRINT: u64 = 0x2eeb_75b6_124e_e506;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7780,6 +7973,16 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 157's way out, backs off");
+                assert_eq!(
+                    body.pop(),
+                    Some(1),
+                    "version 156's scene formations, standard"
+                );
+                assert_eq!(body.pop(), Some(1), "version 155's Clan Jenner, the IIC");
+                assert_eq!(body.pop(), Some(1), "version 154's arena starts, the caves");
+                assert_eq!(body.pop(), Some(1), "version 153's engine loss, the crash");
+                assert_eq!(body.pop(), Some(1), "version 152's craft arrivals, granted");
                 assert_eq!(body.pop(), Some(1), "version 151's leader, our group's");
                 assert_eq!(
                     body.pop(),
@@ -8462,6 +8665,21 @@ mod tests {
                 144 => 0,
                 // MechWarrior Online's MASC, a value in 147's byte (148).
                 148 => 0,
+                // What a hired fighter does with no order (150), whose rules have the
+                // leader's selector expanded (151).
+                150 | 151 => 1,
+                // Whether a lost DropShip's arrival is granted (152).
+                152 => 1,
+                // What a fighter without its engines does (153).
+                153 => 1,
+                // Where sol1's champions start (154).
+                154 => 1,
+                // Which chassis a Clan Jenner stands on (155).
+                155 => 1,
+                // Whether a scene without formations has the standard (156).
+                156 => 1,
+                // What an actor that gets nowhere does (157).
+                157 => 1,
                 _ => 1,
             })
             .sum()
@@ -9549,6 +9767,12 @@ mod tests {
                     hired_conduct: preset.rules.hired_conduct,
                     hired_model: preset.rules.hired_model,
                     leader_selector: preset.rules.leader_selector,
+                    craft_arrivals: preset.rules.craft_arrivals,
+                    engine_loss: preset.rules.engine_loss,
+                    arena_starts: preset.rules.arena_starts,
+                    clan_jenner: preset.rules.clan_jenner,
+                    scene_formations: preset.rules.scene_formations,
+                    way_out: preset.rules.way_out,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9714,6 +9938,12 @@ mod tests {
                         hired_conduct: flat_flown.rules.hired_conduct,
                         hired_model: flat_flown.rules.hired_model,
                         leader_selector: flat_flown.rules.leader_selector,
+                        craft_arrivals: flat_flown.rules.craft_arrivals,
+                        engine_loss: flat_flown.rules.engine_loss,
+                        arena_starts: flat_flown.rules.arena_starts,
+                        clan_jenner: flat_flown.rules.clan_jenner,
+                        scene_formations: flat_flown.rules.scene_formations,
+                        way_out: flat_flown.rules.way_out,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9999,6 +10229,12 @@ mod tests {
                     hired_conduct: preset.rules.hired_conduct,
                     hired_model: preset.rules.hired_model,
                     leader_selector: preset.rules.leader_selector,
+                    craft_arrivals: preset.rules.craft_arrivals,
+                    engine_loss: preset.rules.engine_loss,
+                    arena_starts: preset.rules.arena_starts,
+                    clan_jenner: preset.rules.clan_jenner,
+                    scene_formations: preset.rules.scene_formations,
+                    way_out: preset.rules.way_out,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -10048,7 +10284,13 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                151.. => 94,
+                157.. => 100,
+                156 => 99,
+                155 => 98,
+                154 => 97,
+                153 => 96,
+                152 => 95,
+                151 => 94,
                 150 => 93,
                 149 => 92,
                 147..=148 => 91,
@@ -10263,6 +10505,12 @@ mod tests {
                         hired_conduct: preset.rules.hired_conduct,
                         hired_model: preset.rules.hired_model,
                         leader_selector: preset.rules.leader_selector,
+                        craft_arrivals: preset.rules.craft_arrivals,
+                        engine_loss: preset.rules.engine_loss,
+                        arena_starts: preset.rules.arena_starts,
+                        clan_jenner: preset.rules.clan_jenner,
+                        scene_formations: preset.rules.scene_formations,
+                        way_out: preset.rules.way_out,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10425,6 +10673,12 @@ mod tests {
                         hired_conduct: preset.rules.hired_conduct,
                         hired_model: preset.rules.hired_model,
                         leader_selector: preset.rules.leader_selector,
+                        craft_arrivals: preset.rules.craft_arrivals,
+                        engine_loss: preset.rules.engine_loss,
+                        arena_starts: preset.rules.arena_starts,
+                        clan_jenner: preset.rules.clan_jenner,
+                        scene_formations: preset.rules.scene_formations,
+                        way_out: preset.rules.way_out,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10639,6 +10893,12 @@ mod tests {
                 hired_conduct: old_enhanced.rules.hired_conduct,
                 hired_model: old_enhanced.rules.hired_model,
                 leader_selector: old_enhanced.rules.leader_selector,
+                craft_arrivals: old_enhanced.rules.craft_arrivals,
+                engine_loss: old_enhanced.rules.engine_loss,
+                arena_starts: old_enhanced.rules.arena_starts,
+                clan_jenner: old_enhanced.rules.clan_jenner,
+                scene_formations: old_enhanced.rules.scene_formations,
+                way_out: old_enhanced.rules.way_out,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10976,6 +11236,12 @@ mod tests {
                 hired_conduct: Rules::ENHANCED.hired_conduct,
                 hired_model: Rules::ENHANCED.hired_model,
                 leader_selector: Rules::ENHANCED.leader_selector,
+                craft_arrivals: Rules::ENHANCED.craft_arrivals,
+                engine_loss: Rules::ENHANCED.engine_loss,
+                arena_starts: Rules::ENHANCED.arena_starts,
+                clan_jenner: Rules::ENHANCED.clan_jenner,
+                scene_formations: Rules::ENHANCED.scene_formations,
+                way_out: Rules::ENHANCED.way_out,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -11009,6 +11275,12 @@ mod tests {
                     hired_conduct: HiredConduct::Escort,
                     hired_model: HiredModel::Stuka,
                     leader_selector: LeaderSelector::WorldSlot,
+                    craft_arrivals: CraftArrivals::Awaited,
+                    engine_loss: EngineLoss::Hovers,
+                    arena_starts: ArenaStarts::Titanium,
+                    clan_jenner: ClanJenner::InnerSphere,
+                    scene_formations: SceneFormations::Authored,
+                    way_out: WayOut::Presses,
                     ..flown
                 },
                 "a recording at {version}"
@@ -11066,6 +11338,12 @@ mod tests {
                     hired_conduct: Rules::ENHANCED.hired_conduct,
                     hired_model: Rules::ENHANCED.hired_model,
                     leader_selector: Rules::ENHANCED.leader_selector,
+                    craft_arrivals: Rules::ENHANCED.craft_arrivals,
+                    engine_loss: Rules::ENHANCED.engine_loss,
+                    arena_starts: Rules::ENHANCED.arena_starts,
+                    clan_jenner: Rules::ENHANCED.clan_jenner,
+                    scene_formations: Rules::ENHANCED.scene_formations,
+                    way_out: Rules::ENHANCED.way_out,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11842,6 +12120,36 @@ mod tests {
                 1,
                 vec![field!(leader_selector: LeaderSelector; columns LeaderSelector::PlayersGroup, LeaderSelector::PlayersGroup; stores LeaderSelector::WorldSlot, LeaderSelector::EveryGroup; replays LeaderSelector::WorldSlot)],
             ),
+            Rule::since(
+                152,
+                1,
+                vec![field!(craft_arrivals: CraftArrivals; columns CraftArrivals::Awaited, CraftArrivals::Granted; stores CraftArrivals::Awaited, CraftArrivals::Granted; replays CraftArrivals::Awaited)],
+            ),
+            Rule::since(
+                153,
+                1,
+                vec![field!(engine_loss: EngineLoss; columns EngineLoss::Hovers, EngineLoss::Crashes; stores EngineLoss::Hovers, EngineLoss::Crashes; replays EngineLoss::Hovers)],
+            ),
+            Rule::since(
+                154,
+                1,
+                vec![field!(arena_starts: ArenaStarts; columns ArenaStarts::Dos, ArenaStarts::Dos; stores ArenaStarts::Titanium, ArenaStarts::Dos; replays ArenaStarts::Titanium)],
+            ),
+            Rule::since(
+                155,
+                1,
+                vec![field!(clan_jenner: ClanJenner; columns ClanJenner::Iic, ClanJenner::Iic; stores ClanJenner::InnerSphere, ClanJenner::Iic; replays ClanJenner::InnerSphere)],
+            ),
+            Rule::since(
+                156,
+                1,
+                vec![field!(scene_formations: SceneFormations; columns SceneFormations::Standard, SceneFormations::Standard; stores SceneFormations::Authored, SceneFormations::Standard; replays SceneFormations::Authored)],
+            ),
+            Rule::since(
+                157,
+                1,
+                vec![field!(way_out: WayOut; columns WayOut::Presses, WayOut::BacksOff; stores WayOut::Presses, WayOut::BacksOff; replays WayOut::Presses)],
+            ),
         ]
     }
 
@@ -12134,6 +12442,12 @@ mod tests {
         expected.rules.hired_conduct = HiredConduct::Escort;
         expected.rules.hired_model = HiredModel::Stuka;
         expected.rules.leader_selector = LeaderSelector::WorldSlot;
+        expected.rules.craft_arrivals = CraftArrivals::Awaited;
+        expected.rules.engine_loss = EngineLoss::Hovers;
+        expected.rules.arena_starts = ArenaStarts::Titanium;
+        expected.rules.clan_jenner = ClanJenner::InnerSphere;
+        expected.rules.scene_formations = SceneFormations::Authored;
+        expected.rules.way_out = WayOut::Presses;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -12161,6 +12475,12 @@ mod tests {
         file.ruleset.rules.hired_conduct = Rules::ENHANCED.hired_conduct;
         file.ruleset.rules.hired_model = Rules::ENHANCED.hired_model;
         file.ruleset.rules.leader_selector = Rules::ENHANCED.leader_selector;
+        file.ruleset.rules.craft_arrivals = Rules::ENHANCED.craft_arrivals;
+        file.ruleset.rules.engine_loss = Rules::ENHANCED.engine_loss;
+        file.ruleset.rules.arena_starts = Rules::ENHANCED.arena_starts;
+        file.ruleset.rules.clan_jenner = Rules::ENHANCED.clan_jenner;
+        file.ruleset.rules.scene_formations = Rules::ENHANCED.scene_formations;
+        file.ruleset.rules.way_out = Rules::ENHANCED.way_out;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12971,6 +13291,12 @@ mod tests {
             hired_conduct: HiredConduct::Escort,
             hired_model: HiredModel::Stuka,
             leader_selector: LeaderSelector::WorldSlot,
+            craft_arrivals: CraftArrivals::Awaited,
+            engine_loss: EngineLoss::Hovers,
+            arena_starts: ArenaStarts::Titanium,
+            clan_jenner: ClanJenner::InnerSphere,
+            scene_formations: SceneFormations::Authored,
+            way_out: WayOut::Presses,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -13074,6 +13400,12 @@ mod tests {
             hired_conduct: HiredConduct::Escort,
             hired_model: HiredModel::Stuka,
             leader_selector: LeaderSelector::WorldSlot,
+            craft_arrivals: CraftArrivals::Awaited,
+            engine_loss: EngineLoss::Hovers,
+            arena_starts: ArenaStarts::Titanium,
+            clan_jenner: ClanJenner::InnerSphere,
+            scene_formations: SceneFormations::Authored,
+            way_out: WayOut::Presses,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

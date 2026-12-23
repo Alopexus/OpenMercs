@@ -13,7 +13,9 @@ impl MissionRuntime {
     /// its climb both ask, here alone. A craft that is shot down, or that
     /// comes down, gets away from nothing.
     fn hired_fighter_flies(&self, index: usize) -> bool {
-        self.ai.get(index).is_some_and(|him| !him.mech.destroyed)
+        self.ai.get(index).is_some_and(|him| {
+            !him.mech.destroyed && !crate::engine_loss::is_coming_down(&him.mech)
+        })
     }
 
     /// **One tick of the hired fighter's evasion**, under

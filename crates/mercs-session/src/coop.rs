@@ -92,12 +92,14 @@ pub fn loaned(bytes: &[u8], seat: &mercs_campaign::career::LanceSlot) -> Option<
 /// fence 24 m behind him and clear of the two structures 20 m to his sides;
 /// out3 ahead of him (he starts in a doorway facing out, its lintel over 8
 /// m; the bay behind him is walled off from where he stands); mcc4 and sig4
-/// in the open. `None` past the table: the formation's slot, as before.
+/// in the open. Every two are 16.5 m or more apart, for two Atlases are 16.2
+/// (out3's were 15, and two of them began inside one another; ADR 0330).
+/// `None` past the table: the formation's slot, as before.
 #[must_use]
 pub fn own_roster_spot(scene: &str, nth: usize) -> Option<(f32, f32)> {
     let spots: &[(f32, f32)] = match scene.to_ascii_lowercase().as_str() {
         "sig2scn1" => &[(20.0, 10.0), (20.0, -10.0), (-10.0, 15.0)],
-        "out3scn1" => &[(15.0, 0.0), (20.0, -15.0), (30.0, 5.0)],
+        "out3scn1" => &[(17.0, -3.0), (22.0, -19.0), (30.0, 8.0)],
         "mcc4scn1" | "sig4scn1" => &[(0.0, -20.0), (0.0, 20.0), (-20.0, 0.0)],
         _ => &[],
     };

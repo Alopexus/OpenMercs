@@ -463,19 +463,21 @@ impl Rotors {
 
     /// **Latch the tick each rotor craft dies on** (V12): called after every
     /// step, it records an AI actor the first update it is seen destroyed,
-    /// so its spun rotor slows from that tick ([`Self::drawn`]).
+    /// or falling alive without its engines (`RULE` 153, ADR 0325), so its
+    /// spun rotor slows from that tick ([`Self::drawn`]).
     pub fn note_deaths(&mut self, runtime: &mercs_sim::mission_runtime::MissionRuntime) {
         if self.faces.is_empty() {
             return;
         }
-        for actor in &runtime.ai {
-            if actor.mech.destroyed {
+        for (slot, actor) in runtime.ai.iter().enumerate() {
+            if actor.mech.destroyed || runtime.rotor_runs_down(slot) {
                 self.deaths.entry(actor.actor_index).or_insert(runtime.tick);
             }
         }
     }
 
-    /// The tick actor `index` was first seen destroyed, if it has been.
+    /// The tick actor `index` was first seen destroyed, or falling without
+    /// its engines, if it has been.
     #[must_use]
     pub fn death_of(&self, index: usize) -> Option<i32> {
         self.deaths.get(&index).copied()
@@ -537,9 +539,11 @@ impl Rotors {
     /// tick**: unchanged (borrowed) where it carries no rotor; otherwise a
     /// copy with each rotor face on the frame `clock` is on (flipbook), on
     /// the blur's frame (blur), or turned about its hub (spun). A spun
-    /// wreck's rotor slows from the tick actor `actor` died on (latched by
-    /// [`Self::note_deaths`]) and then stands still where it stopped; one
-    /// with no death latched, or with no spin-down, stands still and crisp.
+    /// wreck's rotor, and a falling helicopter's without its engines, slows
+    /// from the tick actor `actor` was latched on
+    /// ([`Self::note_deaths`]) and then stands still where it stopped; a
+    /// wreck's with none latched, or with no spin-down, stands still and
+    /// crisp.
     #[must_use]
     pub fn drawn<'a>(
         &self,
@@ -585,17 +589,16 @@ impl Rotors {
                     else {
                         continue;
                     };
-                    if !wreck {
+                    let died = actor.and_then(|index| self.death_of(index));
+                    if !wreck && died.is_none() {
                         face.image = Some(blurred);
                         let degrees = flying_degrees(tick);
                         turn_face(face, rotor.hub, rotor.axis, rotor.turn * degrees);
                         continue;
                     }
                     face.image = Some(still);
-                    // **The spin-down** (V12), from the death's tick.
-                    if let Some(died) = actor.and_then(|index| self.death_of(index))
-                        && self.spin_down > 0
-                    {
+                    // **The spin-down** (V12), from the tick latched.
+                    if let Some(died) = died.filter(|_| self.spin_down > 0) {
                         let (past, speed) = spin_down(tick - died, self.spin_down);
                         face.image = level_image(&self.spun, speed).or(Some(still));
                         let degrees = (flying_degrees(died) + past).rem_euclid(360.0);
@@ -1408,6 +1411,41 @@ mod tests {
             assert!(now < last, "level {level}: {now} after {last}");
             last = now;
         }
+    }
+
+    /// **A falling helicopter's rotor runs down before it is a wreck**
+    /// (`RULE` 153, ADR 0325): with its engines' loss latched, its flying
+    /// model's disc turns less and less, on ever crisper blades; another's
+    /// beside it flies on.
+    #[test]
+    fn a_falling_helicopters_rotor_runs_down_in_the_air() {
+        let hub = Vec3::new(0.0, 913.0, 1_853.0);
+        let found = RotorFace {
+            index: 0,
+            channel: 0x147,
+            hub,
+            axis: Vec3::new(0.0, 1.0, 0.0),
+            turn: 1.0,
+        };
+        let rotors = Rotors {
+            look: Some(Rotor::Spun),
+            faces: HashMap::from([("aircrfta".to_owned(), vec![found])]),
+            spun: (0..SPIN_LEVELS).collect(),
+            deaths: HashMap::from([(3, 1_000)]),
+            spin_down: 900,
+            ..Rotors::default()
+        };
+        let clock =
+            RegistryClock::new(&mercs_formats::image_registry::RegistryAuthoring::default());
+        let bound = [authored_disc(hub, 0.0)];
+        let shown = |tick, actor| rotors.drawn("aircrfta", &bound, &clock, tick, Some(actor))[0];
+        let image = |tick| shown(tick, 3).image.expect("blades");
+        assert_eq!(image(1_000), 0, "at speed as it starts to fall");
+        assert!(image(1_450) > 0 && image(1_450) < SPIN_LEVELS - 1);
+        assert_eq!(image(1_900), SPIN_LEVELS - 1, "still");
+        assert_eq!(shown(1_900, 3).positions, shown(2_500, 3).positions);
+        assert_eq!(shown(1_900, 4).image, Some(0), "another's flies on");
+        assert_ne!(shown(1_900, 4).positions, shown(1_910, 4).positions);
     }
 
     /// **The spin-down eases out**: the speed falls evenly from 1 to 0 over

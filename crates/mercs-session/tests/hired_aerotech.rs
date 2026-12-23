@@ -10,7 +10,7 @@
 
 use mercs_app::input::ActionState;
 use mercs_campaign::career::{LanceSlot, Launch, Mech};
-use mercs_campaign::ruleset::{HiredConduct, HiredFighter, HiredModel, Ruleset};
+use mercs_campaign::ruleset::{EngineLoss, HiredConduct, HiredFighter, HiredModel, Ruleset};
 use mercs_campaign::{hired_aerotech, save};
 use mercs_maths::Maths;
 use mercs_session::Session;
@@ -1226,6 +1226,171 @@ fn under_the_rule_before_he_answers_nobody() {
     before.rules.hired_model = HiredModel::Stuka;
     let life = live(&archive(), "gra2scn1", before);
     assert_eq!((life.lost, life.answering, life.shots), (Some(48), 0, 0));
+}
+
+/// **His engines shot out while he answers a DropShip, he comes down**
+/// (`RULE` 153 with 150): nothing of his defence holds him up, and nobody
+/// flies on in his slot. With the engines' rule at the original's he hangs.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn without_his_engines_he_comes_down_though_he_defends_himself() {
+    let bytes = archive();
+    // Seconds to the ground, and metres over what is under him at the end.
+    let fly = |engine_loss: EngineLoss| -> (Option<f32>, f32) {
+        let mut ruleset = Ruleset::ENHANCED;
+        ruleset.rules.engine_loss = engine_loss;
+        let mut session = start(&bytes, &launch(&bytes, "gra2scn1", 1, ruleset));
+        session.runtime.open_damage_gate();
+        let slot = session.runtime.hired_fighter.expect("he flies").slot;
+        let whole = session.runtime.ai[slot].mech.undamaged;
+        let mut answering = 0;
+        for _ in 0..120 * SECOND {
+            session.step(&ActionState::default());
+            session.runtime.ai[slot].mech.sections = whole;
+            answering += i32::from(session.runtime.ai[slot].rules.state != FOLLOW);
+            if answering > SECOND {
+                break;
+            }
+        }
+        assert!(answering > SECOND, "a DropShip came after him");
+        let up = standing(&session).1;
+        assert!(up > 20.0, "he is in the air: {up} m");
+        // The DropShip out of his way: he flies at it, and falling into it is
+        // the end of him too.
+        let runtime = &mut session.runtime;
+        let hunter = runtime.ai[slot].rules.targets.working;
+        for actor in &mut runtime.ai {
+            if runtime.actor_handles[actor.actor_index].is_some_and(|h| h.0 == hunter) {
+                actor.mech.position.x += 300_000.0;
+                actor.mech.motion_x.position = actor.mech.position.x;
+            }
+        }
+        let mech = &mut session.runtime.ai[slot].mech;
+        let engine = &mut mech.sections[mercs_sim::damage::BodyLocation::LeftLeg.section_index()];
+        (engine.internal, engine.front_armor) = (0.0, 0.0);
+        let mut down = None;
+        for tick in 0..60 * SECOND {
+            session.step(&ActionState::default());
+            let mech = &session.runtime.ai[slot].mech;
+            if mech.destroyed && down.is_none() {
+                down = Some(tick as f32 / SECOND as f32);
+            }
+            // The DropShip's shots do not end him: the ground does.
+            let mech = &mut session.runtime.ai[slot].mech;
+            if !mech.destroyed {
+                for (now, whole) in mech.sections.iter_mut().zip(whole).skip(1) {
+                    if now.internal > 0.0 {
+                        *now = whole;
+                    }
+                }
+                mech.sections[0] = whole[0];
+            }
+        }
+        let over = standing(&session).1;
+        println!("{engine_loss:?}: from {up:.0} m, down after {down:?} s, {over:.0} m at the end");
+        if down.is_some() {
+            assert!(session.runtime.ai[slot].mech.scattered, "he comes apart");
+            assert!(session.runtime.hired_fighter.is_none(), "nobody flies on");
+        }
+        (down, over)
+    };
+    let (down, over) = fly(EngineLoss::Crashes);
+    assert!(down.is_some_and(|seconds| seconds < 25.0), "{down:?}");
+    assert!(over < 20.0, "on the ground, within his own size: {over} m");
+    assert_eq!(fly(EngineLoss::Hovers).0, None, "the original's hangs");
+}
+
+/// **Over high ground too**: circling the player on `gra4scn1`, whose start
+/// is 240 m up, he is held that much higher by his lift over the ground, and
+/// it goes with his engines.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn without_his_engines_he_comes_down_over_high_ground() {
+    let bytes = archive();
+    let mut session = start(&bytes, &launch(&bytes, "gra4scn1", 1, Ruleset::ENHANCED));
+    session.runtime.open_damage_gate();
+    disarm(&mut session);
+    let slot = session.runtime.hired_fighter.expect("he flies").slot;
+    for _ in 0..60 * SECOND {
+        session.step(&ActionState::default());
+    }
+    let lift = session.runtime.ai[slot].mech.craft_lift / 100.0;
+    let up = standing(&session).1;
+    let engine = mercs_sim::damage::BodyLocation::LeftLeg.section_index();
+    let engine = &mut session.runtime.ai[slot].mech.sections[engine];
+    (engine.internal, engine.front_armor) = (0.0, 0.0);
+    let mut down = None;
+    for tick in 0..60 * SECOND {
+        session.step(&ActionState::default());
+        if session.runtime.ai[slot].mech.destroyed && down.is_none() {
+            down = Some(tick as f32 / SECOND as f32);
+        }
+    }
+    let over = standing(&session).1;
+    println!("gra4scn1: lift {lift:.0} m, from {up:.0} m, down after {down:?} s, {over:.0} m over");
+    assert!(lift > 100.0, "{lift} m");
+    assert!(down.is_some_and(|seconds| seconds < 25.0), "{down:?}");
+    assert!(over < 20.0, "on the ground, within his own size: {over} m");
+}
+
+/// **Without his engines he gets away from nothing** (`RULE` 153 with 150):
+/// shot at, he has climbed and turned away; the engines gone, neither his
+/// evasion nor his lift over the ground holds him up, on two high maps.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn without_his_engines_he_comes_down_though_he_is_getting_away() {
+    let bytes = archive();
+    for scene in ["lut6scn1", "gra4scn1"] {
+        let mut session = start(&bytes, &launch(&bytes, scene, 1, Ruleset::ENHANCED));
+        session.runtime.open_damage_gate();
+        disarm(&mut session);
+        let slot = session.runtime.hired_fighter.expect("he flies").slot;
+        let hostile = nearest_hostile(&session);
+        let index = session.runtime.ai[hostile].actor_index;
+        let by = u32::from(
+            session.runtime.actor_handles[index]
+                .expect("in the world")
+                .0,
+        );
+        // A Mech whose every shot strikes him and takes nothing, for half a
+        // minute and on until he is down.
+        let shot_at = |session: &mut Session| {
+            if let Some(fighter) = &mut session.runtime.hired_fighter {
+                fighter.evasion.struck_by = Some(by);
+            }
+            session.step(&ActionState::default());
+        };
+        for _ in 0..30 * SECOND {
+            session.step(&ActionState::default());
+        }
+        let circling = standing(&session).1;
+        for _ in 0..30 * SECOND {
+            shot_at(&mut session);
+        }
+        let fighter = session.runtime.hired_fighter.expect("he flies");
+        assert!(fighter.evasion.heading.is_some(), "{scene}: he gets away");
+        let up = standing(&session).1;
+        assert!(up > circling + 50.0, "{scene}: {circling} m, then {up} m");
+        let engine = mercs_sim::damage::BodyLocation::LeftLeg.section_index();
+        let engine = &mut session.runtime.ai[slot].mech.sections[engine];
+        (engine.internal, engine.front_armor) = (0.0, 0.0);
+        let mut down = None;
+        let mut highest = up;
+        for tick in 0..60 * SECOND {
+            shot_at(&mut session);
+            highest = highest.max(standing(&session).1);
+            if session.runtime.ai[slot].mech.destroyed && down.is_none() {
+                down = Some(tick as f32 / SECOND as f32);
+            }
+        }
+        let over = standing(&session).1;
+        println!(
+            "{scene}: circling at {circling:.0} m, getting away at {up:.0} m, {highest:.0} m at the most, down after {down:?} s, {over:.0} m over"
+        );
+        assert!(session.runtime.hired_fighter.is_none(), "nobody flies on");
+        assert!(down.is_some_and(|seconds| seconds < 25.0), "{down:?}");
+        assert!(over < 20.0, "on the ground, within his own size: {over} m");
+    }
 }
 
 /// `bet1scn1` begun with a pilot of `his` fighter, as `model` has him fly.

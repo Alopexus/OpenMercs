@@ -2258,7 +2258,7 @@ fn flyer_fall_review(probe: &mut Probe) {
             if falls {
                 probe.check(
                     format!(
-                        "{} (class {}) killed by the head {:.0} up: landed at {:?} at {:.2} a tick, came apart at {:?}, its wreck {:.0} over the ground after, its burn down {:.0}",
+                        "{} (class {}) shot down {:.0} up: landed at {:?} at {:.2} a tick, came apart at {:?}, its wreck {:.0} over the ground after, its burn down {:.0}",
                         out.chassis,
                         out.class,
                         out.height,
@@ -2279,13 +2279,14 @@ fn flyer_fall_review(probe: &mut Probe) {
                             out.scattered.is_none()
                         }
                         && out.rest_height.abs() < 200.0
-                        // Its burn follows it for as long as it burns.
-                        && out.burn_drop
+                        // Its burn follows it for as long as it burns; one
+                        // that falls alive has none.
+                        && (out.engine || out.burn_drop
                             > 0.95
                                 * out.height.min(
                                     0.5 * mercs_sim::movement::CLASSIC_GRAVITY_MAGNITUDE
                                         * (mercs_sim::effects::WRECK_BURN_TICKS as f32).powi(2),
-                                ),
+                                )),
                 );
             } else {
                 probe.check(

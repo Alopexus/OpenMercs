@@ -616,6 +616,36 @@ pub struct FlightRules {
     /// back to the player after a kill; nobody's in an older recording.
     /// `MERCS_LEADER_SELECTOR=slot` for that.
     pub leader_selector: mercs_sim::leader_selector::LeaderSelector,
+    /// Whether an order that waits for a lost DropShip goes on
+    /// (`mercs_sim::craft_arrivals::CraftArrivals`, `RULE` version 152, ADR
+    /// 0324): it does under Enhanced, not under Classic nor in an older
+    /// recording. `MERCS_CRAFT_ARRIVALS=awaited` for never.
+    pub craft_arrivals: mercs_sim::craft_arrivals::CraftArrivals,
+    /// What a fighter or a helicopter without its engines does
+    /// (`mercs_sim::engine_loss::EngineLoss`, `RULE` version 153, ADR 0325):
+    /// it crashes under Enhanced and hovers under Classic and in an older
+    /// recording. `MERCS_ENGINE_LOSS=hovers` for the hover.
+    pub engine_loss: mercs_sim::engine_loss::EngineLoss,
+    /// Where `sol1scn1`'s three champions start
+    /// (`mercs_sim::arena_starts::ArenaStarts`, `RULE` version 154, ADR 0328):
+    /// in their caves under both presets, together in the middle of the arena
+    /// in an older recording. `MERCS_ARENA_STARTS=titanium` for the middle.
+    pub arena_starts: mercs_sim::arena_starts::ArenaStarts,
+    /// Which chassis a Clan Jenner stands on
+    /// (`mercs_sim::clan_jenner::ClanJenner`, `RULE` version 155, ADR 0329):
+    /// the Jenner IIC's under both presets, the Inner Sphere's in an older
+    /// recording. `MERCS_CLAN_JENNER=isjenner` for the Inner Sphere's.
+    pub clan_jenner: mercs_sim::clan_jenner::ClanJenner,
+    /// Whether a scene that loads no formations has the standard ones
+    /// (`mercs_sim::scene_formations::SceneFormations`, `RULE` version 156,
+    /// ADR 0330): it has under both presets, and none in an older recording.
+    /// `MERCS_SCENE_FORMATIONS=authored` for none.
+    pub scene_formations: mercs_sim::scene_formations::SceneFormations,
+    /// What an AI ground actor does that drives and gets nowhere
+    /// (`mercs_sim::way_out::WayOut`, `RULE` version 157, ADR 0331): it backs
+    /// off and goes round under Enhanced, and presses on under Classic and in
+    /// an older recording. `MERCS_WAY_OUT=presses` for that.
+    pub way_out: mercs_sim::way_out::WayOut,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1440,6 +1470,48 @@ impl FlightRules {
                 mercs_campaign::ruleset::HiredModel::Own => {
                     mercs_sim::hired_fighter::HiredModel::Own
                 }
+            },
+            craft_arrivals: match resolved.rules.craft_arrivals {
+                mercs_campaign::ruleset::CraftArrivals::Awaited => {
+                    mercs_sim::craft_arrivals::CraftArrivals::Awaited
+                }
+                mercs_campaign::ruleset::CraftArrivals::Granted => {
+                    mercs_sim::craft_arrivals::CraftArrivals::Granted
+                }
+            },
+            engine_loss: match resolved.rules.engine_loss {
+                mercs_campaign::ruleset::EngineLoss::Hovers => {
+                    mercs_sim::engine_loss::EngineLoss::Hovers
+                }
+                mercs_campaign::ruleset::EngineLoss::Crashes => {
+                    mercs_sim::engine_loss::EngineLoss::Crashes
+                }
+            },
+            arena_starts: match resolved.rules.arena_starts {
+                mercs_campaign::ruleset::ArenaStarts::Titanium => {
+                    mercs_sim::arena_starts::ArenaStarts::Titanium
+                }
+                mercs_campaign::ruleset::ArenaStarts::Dos => {
+                    mercs_sim::arena_starts::ArenaStarts::Dos
+                }
+            },
+            clan_jenner: match resolved.rules.clan_jenner {
+                mercs_campaign::ruleset::ClanJenner::InnerSphere => {
+                    mercs_sim::clan_jenner::ClanJenner::InnerSphere
+                }
+                mercs_campaign::ruleset::ClanJenner::Iic => mercs_sim::clan_jenner::ClanJenner::Iic,
+            },
+            scene_formations: match resolved.rules.scene_formations {
+                mercs_campaign::ruleset::SceneFormations::Authored => {
+                    mercs_sim::scene_formations::SceneFormations::Authored
+                }
+                mercs_campaign::ruleset::SceneFormations::Standard => {
+                    mercs_sim::scene_formations::SceneFormations::Standard
+                }
+            },
+            way_out: match resolved.rules.way_out {
+                mercs_campaign::ruleset::WayOut::Presses => mercs_sim::way_out::WayOut::Presses,
+                mercs_campaign::ruleset::WayOut::BacksOff => mercs_sim::way_out::WayOut::BacksOff,
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

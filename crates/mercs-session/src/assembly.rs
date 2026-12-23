@@ -552,10 +552,18 @@ pub fn start_on(
 
     let mut started = None;
     for scene in &candidates {
-        let closure = assembly::closure_of(&resources, scene);
+        let mut closure = assembly::closure_of(&resources, scene);
         if closure.is_empty() {
             continue;
         }
+        // **The formation wou1scn1 names** (`RULE` 156, ADR 0330, both
+        // presets; an older recording and `MERCS_SCENE_FORMATIONS=authored`
+        // none, as authored).
+        mercs_assets::groups::load_standard_formations(
+            &mut closure,
+            &resources,
+            rules.scene_formations,
+        );
         hooks.between();
         let mut group_assembly = mercs_assets::groups::assemble(&closure, |_| None);
         hooks.between();
@@ -568,6 +576,14 @@ pub fn start_on(
         // `MERCS_TRAP_MARKERS=windows` keep both Windows releases' markers,
         // 1,300 m east of it, and `full` the DOS release's whole effect).
         group_assembly.trap_markers = rules.trap_markers;
+        // **sol1scn1's three champions in their caves** (`RULE` 154, ADR
+        // 0328, both presets; an older recording and
+        // `MERCS_ARENA_STARTS=titanium` the 16-bit archive's, the middle).
+        group_assembly.arena_starts = rules.arena_starts;
+        // **A Clan Jenner on the Jenner IIC's chassis** (`RULE` 155, ADR
+        // 0329, both presets; an older recording and
+        // `MERCS_CLAN_JENNER=isjenner` the Inner Sphere's, as authored).
+        group_assembly.set_clan_jenner(rules.clan_jenner);
         if let Some((runtime, report)) = assembly::assemble_seats(
             bytes,
             &closure,
@@ -584,6 +600,18 @@ pub fn start_on(
             println!(
                 "trap markers: {:?} (Dos: lut1scn1's Boom groups on the bait, the DOS release's, their nukes' 100 m sweep alone dealing damage, RULE 146; MERCS_TRAP_MARKERS=windows for both Windows releases' markers, 1,300 m east, the rule before; full for the DOS release's whole effect)",
                 rules.trap_markers
+            );
+            println!(
+                "arena starts: {:?} (Dos: sol1scn1's three champions each in its cave, as the DOS release and the 8-bit Titanium have them, RULE 154; MERCS_ARENA_STARTS=titanium for the 16-bit archive's, together in the middle, the rule before)",
+                rules.arena_starts
+            );
+            println!(
+                "clan jenner: {:?} (Iic: dom1scn1's Clan Mech on the Jenner IIC's chassis, RULE 155; MERCS_CLAN_JENNER=isjenner for the Inner Sphere's, as every release has it, the rule before)",
+                rules.clan_jenner
+            );
+            println!(
+                "scene formations: {:?} (Standard: wou1scn1's lance stands in the formation it names, which it does not load, RULE 156; MERCS_SCENE_FORMATIONS=authored for none, every mate on the player's own spot, as every release has it, the rule before)",
+                rules.scene_formations
             );
             println!(
                 "player Mech {} from configuration {}, group {}",
@@ -1581,6 +1609,27 @@ pub fn configure(
     println!(
         "MASC: {:?} (Online: MechWarrior Online's, a steady boost and a gauge that costs the legs, Enhanced's from RULE 148; Original: the original's, Classic's from RULE 148; Absent: the equipment does nothing, before RULE 147; MERCS_MASC=online|original|off)",
         rules.masc
+    );
+    // **An order that waits for a lost DropShip** (`RULE` 152, ADR 0324,
+    // Enhanced's column; Classic and an older recording wait).
+    runtime.craft_arrivals = rules.craft_arrivals;
+    println!(
+        "craft arrivals: {:?} (Granted: an order that waits for a DropShip to arrive goes on when a lost one would have, RULE 152; Awaited: it waits for good, Classic's and before RULE 152; MERCS_CRAFT_ARRIVALS=awaited|granted)",
+        rules.craft_arrivals
+    );
+    // **A craft without its engines** (`RULE` 153, ADR 0325, Enhanced's
+    // column; Classic's and an older recording's hovers).
+    runtime.engine_loss = rules.engine_loss;
+    println!(
+        "engine loss: {:?} (Crashes: a fighter or a helicopter without its engines falls and is destroyed where it lands, in an atmosphere, RULE 153; Hovers: it hangs where it lost them, Classic's and before RULE 153; MERCS_ENGINE_LOSS=hovers|crashes)",
+        rules.engine_loss
+    );
+    // **An AI ground actor that gets nowhere** (`RULE` 157, ADR 0331,
+    // Enhanced's column; Classic's and an older recording's presses on).
+    runtime.way_out = rules.way_out;
+    println!(
+        "way out: {:?} (BacksOff: an AI ground actor that drives and gets nowhere backs off and goes round, RULE 157; Presses: it presses on, Classic's and before RULE 157; MERCS_WAY_OUT=presses|backs-off)",
+        rules.way_out
     );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the

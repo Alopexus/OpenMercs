@@ -538,6 +538,19 @@ mod tests {
                 assert!(mech || designation.is_none(), "{chassis}/{configuration}");
             }
         }
+        // **dom1's Jenner as `RULE` 155 has it**, on the Jenner IIC's own
+        // chassis: no name under its own label, `Unknown Mech`; under any
+        // other label that Mech's, and no CUSTOM.
+        for side in [Side::InnerSphere, Side::Clan] {
+            let card = |label| card_name("jenner", "jnr00std", label, &primary("jnr"), side);
+            assert_eq!(card("Unknown Mech"), ("UNKNOWN MECH".into(), None));
+            let (name, designation) = card("SJ Jenner");
+            assert_eq!(name, "JENNER IIC");
+            assert!(
+                designation.as_deref().is_none_or(|d| !d.ends_with(CUSTOM)),
+                "{designation:?}"
+            );
+        }
     }
 
     /// **Every chassis of the table the catalog holds is found again by its

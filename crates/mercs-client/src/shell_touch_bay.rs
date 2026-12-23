@@ -1111,7 +1111,12 @@ fn personnel_page(
                         }
                         para(
                             ui,
-                            "The commander and first three assigned crew in roster order deploy. Seating replaces the Mech's current pilot.",
+                            &format!(
+                                "{} Seating replaces the Mech's current pilot.",
+                                view.lance_limit.as_deref().unwrap_or(
+                                    "The commander and first three assigned crew in roster order deploy."
+                                )
+                            ),
                             kit::size::LABEL,
                             Face::Body,
                             palette::TEXT_MUTED,

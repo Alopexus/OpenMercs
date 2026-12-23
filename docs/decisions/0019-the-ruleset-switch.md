@@ -1760,6 +1760,41 @@ name him**, `Rules::leader_selector`, 0 nobody's, so that he walks to world slot
 column's; a recording that predates it replays as flown (0). `MERCS_LEADER_SELECTOR=slot` gives 0, `lance` 1, `every`
 2. See [0323](0323-a-wingman-comes-back-to-the-player.md).
 
+Version 152 (a player's report of `SIG1CAM1`, 23 December 2026) appends one byte: **whether an order that waits for a
+lost DropShip goes on**, `Rules::craft_arrivals`, 0 it waits for good (`Awaited`, **Classic's column**, both builds'),
+1 it goes on when the DropShip would have arrived (`Granted`, **Enhanced's column**). A save that predates it takes its
+column's; a recording that predates it replays as flown (it waits). `MERCS_CRAFT_ARRIVALS=awaited` gives 0, `granted` 1.
+See [0324](0324-a-mission-goes-on-when-its-dropship-is-lost.md).
+
+Version 153 (a player's report of a "Pirate Aerotech", 23 December 2026) appends one byte: **what a fighter or
+a helicopter without its engines does**, `Rules::engine_loss`, 0 it hangs where it lost them (`Hovers`, **Classic's column**, both
+builds'), 1 it falls and is destroyed where it lands, in an atmosphere (`Crashes`, **Enhanced's column**). A save that
+predates it takes its column's; a recording that predates it replays as flown (it hangs). `MERCS_ENGINE_LOSS=hovers`
+gives 0, `crashes` 1. See [0325](0325-a-fighter-without-its-engines-comes-down.md).
+
+Version 154 (a player's report of the first Solaris mission, 23 December 2026) appends one byte: **where sol1scn1's
+three champions start**, `Rules::arena_starts`, 0 the 16-bit Titanium archive's markers, together in the middle of the
+arena (`Titanium`), 1 the DOS release's and the 8-bit Titanium's, each in its cave (`Dos`). **Both columns 1.** A save
+that predates it takes its column's; a recording that predates it replays as flown (the middle).
+`MERCS_ARENA_STARTS=titanium` gives 0, `dos` 1. See [0328](0328-sol1s-champions-start-in-their-caves.md).
+
+Version 155 (a player's report of `MAS6CAM1`, 23 December 2026) appends one byte: **which chassis a Clan Jenner stands
+on**, `Rules::clan_jenner`, 0 the Inner Sphere Jenner's, as every release has dom1scn1's (`InnerSphere`), 1 the Jenner
+IIC's own (`Iic`). **Both columns 1.** A save that predates it takes its column's; a recording that predates it replays
+as flown. `MERCS_CLAN_JENNER=isjenner` gives 0, `iic` 1. See [0329](0329-the-clans-jenner-is-the-jenner-iic.md).
+
+Version 156 (a player's report of `MAS7CAM1`, 23 December 2026) appends one byte: **whether a scene that loads no
+formations has the archive's standard ones**, `Rules::scene_formations`, 0 no, as every release has wou1scn1, its lance
+inside the player (`Authored`), 1 yes (`Standard`). **Both columns 1.** A save that predates it takes its column's; a
+recording that predates it replays as flown. `MERCS_SCENE_FORMATIONS=authored` gives 0, `standard` 1. See
+[0330](0330-a-mission-takes-the-lancemates-its-briefing-allows.md).
+
+Version 157 (a report of `iva1scn1`'s Savannah Masters, 24 December 2026) appends one byte: **what an AI ground actor
+does that drives and gets nowhere**, `Rules::way_out`, 0 it presses on (`Presses`, **Classic's column**, both builds'),
+1 it backs off and goes round (`BacksOff`, **Enhanced's column**). A save that predates it takes its column's; a
+recording that predates it replays as flown (it presses on). `MERCS_WAY_OUT=presses` gives 0, `backs-off` 1. See
+[0331](0331-an-ai-actor-that-gets-nowhere-backs-off-and-goes-round.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

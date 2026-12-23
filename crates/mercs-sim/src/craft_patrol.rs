@@ -652,7 +652,9 @@ pub fn fly(
         patrols.resize(ai.len(), Patrol::Unseen);
     }
     for (slot, actor) in ai.iter_mut().enumerate() {
-        let alive = !actor.mech.destroyed && actor.mech.flies();
+        // One on its way down without its engines (`RULE` 153) circles no
+        // more.
+        let alive = !actor.mech.destroyed && !actor.mech.wreck_falls && actor.mech.flies();
         let waiting = alive && WAITING_STATES.contains(&actor.rules.state);
         let spec = &actor.mech.spec;
         let fighter = is_fighter(spec.actor_class, spec.collision_radius);

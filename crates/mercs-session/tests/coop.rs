@@ -360,7 +360,7 @@ fn walls_across(walls: &[(f32, f32)], a: (f32, f32), b: (f32, f32)) -> usize {
 /// formation's next slots, flying `crafts` (chassis in seat order), on the
 /// world as a player, **standing beside the commander** (the owner's pass
 /// 8: on sig2 the guest stood 200 m off, outside the compound's fence):
-/// 15 to 32 m from him (a clear path to each), facing his heading, 7 m or more from a wall, 15 m or
+/// 16.5 to 32 m from him (a clear path to each; two Atlases are 16.2 m wide), facing his heading, 7 m or more from a wall, 15 m or
 /// more from each other and from his group's AI; the scene's own actors
 /// and the commander as single player's; the attack records naming the
 /// commander naming the people after him, every other record as authored;
@@ -461,11 +461,18 @@ fn own_roster(scene: &str, people: &[usize], first_slot: i32, crafts: &[&str]) {
             "pilot {pilot} reached from the commander without a wall"
         );
         assert!(
-            (15.0..=32.0).contains(&from_him),
+            (16.5..=32.0).contains(&from_him),
             "pilot {pilot} beside the commander: {from_him:.1} m"
         );
         assert_eq!(p.mech.heading_degrees, me.heading_degrees, "facing his way");
         assert!(wall >= 7.0, "pilot {pilot} clear of the walls: {wall:.1} m");
+        for other in &rt.pilots[1..pilot] {
+            let between = apart(&p.mech.position, &other.mech.position);
+            assert!(
+                between >= 16.5,
+                "pilot {pilot}: {between:.1} m from another"
+            );
+        }
         for other in rt.pilots[1..pilot].iter().map(|q| &q.mech.position).chain(
             rt.ai
                 .iter()

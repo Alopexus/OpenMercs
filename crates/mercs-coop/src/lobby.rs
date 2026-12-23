@@ -336,6 +336,13 @@ impl CoopLobby {
         &self.requests
     }
 
+    /// What a player without a Mech is lent (ADR 0332); `None` for an archive
+    /// without one.
+    #[must_use]
+    pub fn loan(&self) -> Option<&Mech> {
+        self.loan.as_ref()
+    }
+
     /// The keys of the admitted players connected now.
     #[must_use]
     pub fn connected(&self) -> Vec<PlayerKey> {
@@ -798,8 +805,9 @@ impl CoopLobby {
         }
         let connected = self.connected();
         let flies_again = shell.abort_flies_again();
+        let lancemates = shell.coop_lancemates(&self.config.archive);
         let coop = shell
-            .coop_launch(&connected, self.loan.as_ref())
+            .coop_launch(&connected, self.loan.as_ref(), lancemates)
             .map_err(|effect| {
                 shell
                     .take_notice()

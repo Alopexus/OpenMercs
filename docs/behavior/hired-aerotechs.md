@@ -82,8 +82,16 @@ starmate limit is under 3.
 resource, takes its `SDSC` chunk (tag index `0x46`) and copies the chunk's
 `+0x14` to career `+0x2E5F`; a scene without that resource gets 4. This is the
 only reader of `SDSC` found. The count tested against it (`0x1002504D`) is the
-wingmen plus an assigned aerotech, and over the limit the aerotech is dropped
-before a wingman.
+wingmen plus an assigned aerotech.
+
+**Over the limit** (`0x1002330D`, as the duty screen opens): the aerotech is
+unassigned, and if that is not enough, **every** wingman's Mech is, not only the
+ones too many; nothing is said. While the lance is still over it, or is put over
+it again, each way on to the mission is refused with *You can assign only %d
+starmates for this mission* (`0x100236DE`, `0x10025ABD`, `0x10025B74`,
+`0x1005AC14`). The count itself also refuses a third wingman on any map, *You may
+assign a max of 2 starmates!* (`0x100250C1`). None of it asks which mode the
+shell is in, so the linear career is held to it too.
 
 | Limit | Scenes | Which |
 | ---: | ---: | --- |
@@ -126,6 +134,10 @@ Two smaller faults sit in the same path, in both builds:
   of its callers pass `-1`. The writer looks for a crew member whose Mech
   has the same configuration name, finds none, and leaves the last match
   standing, so the fighter flies on the previous lance member's block.
+
+**What this project does with the limit on the lance** is
+[ADR 0330](../decisions/0330-a-mission-takes-the-lancemates-its-briefing-allows.md):
+`mercs_campaign::lance_limit`.
 
 ## In the mission
 

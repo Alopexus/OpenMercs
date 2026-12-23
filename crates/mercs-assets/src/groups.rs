@@ -206,6 +206,11 @@ pub struct GroupAssembly {
     /// asks for the DOS release's, on the bait, with its nukes' sweep alone
     /// (the columns') or the whole effect.
     pub trap_markers: mercs_sim::trap_markers::TrapMarkers,
+    /// **Where `sol1scn1`'s three champions start**
+    /// ([`mercs_sim::arena_starts::ArenaStarts`]; `RULE` version 154): at the
+    /// archive's own markers unless a caller asks for the DOS release's, in
+    /// the arena's caves (the columns').
+    pub arena_starts: mercs_sim::arena_starts::ArenaStarts,
 }
 
 /// A non-anchor member's placement from its slot: the slot taken into the
@@ -225,6 +230,22 @@ fn member_placement(
 }
 
 impl GroupAssembly {
+    /// **Puts a Clan Jenner on the chassis `rule` gives it** (`RULE` version
+    /// 155, [`mercs_sim::clan_jenner`]): the model, the hit shapes, the gait
+    /// and every name that goes by the chassis follow it, the configuration
+    /// and the labels stay. A caller that does not ask keeps the archive's.
+    pub fn set_clan_jenner(&mut self, rule: mercs_sim::clan_jenner::ClanJenner) {
+        for member in &mut self.members {
+            if let Some(chassis) = mercs_sim::clan_jenner::chassis(
+                rule,
+                &member.chassis_resource,
+                &member.configuration,
+            ) {
+                chassis.clone_into(&mut member.chassis_resource);
+            }
+        }
+    }
+
     /// Where every member of one group stands once the group is placed.
     ///
     /// Returns `(actor_index, placement)` in member order. The anchor takes the
@@ -348,6 +369,33 @@ impl JoiningFormation {
     }
 }
 
+/// The resource that defines the archive's ten standard formations.
+pub const STANDARD_FORMATIONS: &str = "formatns";
+
+/// **Gives a scene that loads no formations the standard ones** (`RULE`
+/// version 156, [`mercs_sim::scene_formations`]): `formatns`, which holds
+/// nothing else and which every scene but `wou1scn1` includes, joins the
+/// closure as its last resource.
+pub fn load_standard_formations(
+    closure: &mut Vec<(String, Vec<u8>)>,
+    resources: &BTreeMap<String, Vec<u8>>,
+    rule: mercs_sim::scene_formations::SceneFormations,
+) {
+    use mercs_sim::scene_formations::SceneFormations;
+    let has = closure
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case(STANDARD_FORMATIONS));
+    if rule == SceneFormations::Authored || has {
+        return;
+    }
+    if let Some((name, content)) = resources
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(STANDARD_FORMATIONS))
+    {
+        closure.push((name.clone(), content.clone()));
+    }
+}
+
 /// Assemble the groups of one mission closure.
 ///
 /// `resources` are `(name, bytes)` in **ingest order** — depth-first, pre-order,
@@ -376,6 +424,7 @@ where
         report: GroupReport::default(),
         formation_frame: FormationFrame::Scene,
         trap_markers: mercs_sim::trap_markers::TrapMarkers::Windows,
+        arena_starts: mercs_sim::arena_starts::ArenaStarts::Titanium,
     };
 
     // Pass one: templates, groups and members, in ingest order. The three are

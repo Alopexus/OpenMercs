@@ -223,7 +223,7 @@ impl Shell {
         }
         if !self.deployed() {
             return format!(
-                "An aerotech flies on missions that allow {} starmates or more, and on generated contracts.",
+                "An aerotech flies on missions that allow {} lancemates or more, and on generated contracts.",
                 hired_aerotech::STARMATES
             );
         }
@@ -231,11 +231,7 @@ impl Shell {
         let pilot = career.support.first();
         let name = pilot.map_or("An aerotech", |p| p.name.as_str());
         if allowed < hired_aerotech::STARMATES {
-            let limit = match allowed {
-                i32::MIN..=0 => "no starmates".to_owned(),
-                1 => "one starmate".to_owned(),
-                n => format!("{n} starmates"),
-            };
+            let limit = mercs_campaign::lance_limit::words(allowed);
             return format!(
                 "This mission allows {limit}: {name} stays behind, and no support salary is charged for it."
             );
@@ -281,6 +277,7 @@ impl Shell {
             .map(|p| p.salary)
             .chain(career.support.iter().map(|p| p.salary))
             .fold(0i32, i32::wrapping_add);
+        let briefing = self.briefing_view(source);
         PersonnelView {
             history_from_founding: career.records.from_founding,
             can_hire: self.service_refusal(Service::Hire).is_none(),
@@ -314,7 +311,8 @@ impl Shell {
                     self.deployed() && hired_aerotech::barred(&self.ruleset.rules, c, source);
                 hired_aerotech::expenses(career, c, barred)
             }),
-            deployment: self.briefing_view(source).lance,
+            deployment: briefing.lance,
+            lance_limit: briefing.lance_limit,
             crew: career
                 .crew
                 .iter()

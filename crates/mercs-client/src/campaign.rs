@@ -1375,6 +1375,69 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `awaited` (or `off`, `before`) the rule before `RULE` 152, `granted`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        craft_arrivals: if is(CRAFT_ARRIVALS_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.craft_arrivals)
+        } else if is(CRAFT_ARRIVALS_LEVER, &["awaited", "off", "before"]) {
+            Some(mercs_campaign::ruleset::CraftArrivals::Awaited)
+        } else if is(CRAFT_ARRIVALS_LEVER, &["granted", "on"]) {
+            Some(mercs_campaign::ruleset::CraftArrivals::Granted)
+        } else {
+            None
+        },
+        // `hovers` (or `off`, `before`) the rule before `RULE` 153, `crashes`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        engine_loss: if is(ENGINE_LOSS_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.engine_loss)
+        } else if is(ENGINE_LOSS_LEVER, &["hovers", "off", "before"]) {
+            Some(mercs_campaign::ruleset::EngineLoss::Hovers)
+        } else if is(ENGINE_LOSS_LEVER, &["crashes", "on"]) {
+            Some(mercs_campaign::ruleset::EngineLoss::Crashes)
+        } else {
+            None
+        },
+        // `titanium` (or `before`, `windows`) sol1's champions in the middle
+        // of the arena, the rule before `RULE` 154; `dos` (or `caves`, `on`)
+        // in their caves, both columns'.
+        arena_starts: if is(ARENA_STARTS_LEVER, &["titanium", "before", "windows"]) {
+            Some(mercs_campaign::ruleset::ArenaStarts::Titanium)
+        } else if is(ARENA_STARTS_LEVER, &["dos", "caves", "on"]) {
+            Some(mercs_campaign::ruleset::ArenaStarts::Dos)
+        } else {
+            None
+        },
+        // `isjenner` (or `before`, `original`) a Clan Jenner on the Inner
+        // Sphere's chassis, the rule before `RULE` 155; `iic` (or `on`) on
+        // the Jenner IIC's, both columns'.
+        clan_jenner: if is(CLAN_JENNER_LEVER, &["isjenner", "before", "original"]) {
+            Some(mercs_campaign::ruleset::ClanJenner::InnerSphere)
+        } else if is(CLAN_JENNER_LEVER, &["iic", "on"]) {
+            Some(mercs_campaign::ruleset::ClanJenner::Iic)
+        } else {
+            None
+        },
+        // `authored` (or `before`, `original`) wou1's lance with no formation,
+        // the rule before `RULE` 156; `standard` (or `on`) in the one its
+        // scene names, both columns'.
+        scene_formations: if is(SCENE_FORMATIONS_LEVER, &["authored", "before", "original"]) {
+            Some(mercs_campaign::ruleset::SceneFormations::Authored)
+        } else if is(SCENE_FORMATIONS_LEVER, &["standard", "on"]) {
+            Some(mercs_campaign::ruleset::SceneFormations::Standard)
+        } else {
+            None
+        },
+        // `presses` (or `off`, `before`) the rule before `RULE` 157,
+        // `backs-off` (or `on`) Enhanced's; `classic` Classic's column.
+        way_out: if is(WAY_OUT_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.way_out)
+        } else if is(WAY_OUT_LEVER, &["presses", "off", "before"]) {
+            Some(mercs_campaign::ruleset::WayOut::Presses)
+        } else if is(WAY_OUT_LEVER, &["backs-off", "on"]) {
+            Some(mercs_campaign::ruleset::WayOut::BacksOff)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2138,6 +2201,48 @@ pub const HIRED_MODEL_LEVER: &str = "MERCS_HIRED_FIGHTER_MODEL";
 /// the player after a kill. `slot` is the rule before, `every` the
 /// original's, enemies' groups too. Either makes a flight Custom.
 pub const LEADER_SELECTOR_LEVER: &str = "MERCS_LEADER_SELECTOR";
+
+/// **`MERCS_CRAFT_ARRIVALS=granted|on`, `awaited|off|before` or
+/// `classic`**: whether an order that waits for a lost DropShip goes on
+/// (`RULE` 152, ADR 0324, `mercs_sim::craft_arrivals`). `granted` is
+/// Enhanced's column, `awaited` Classic's and every flight's before the
+/// version. The other one in either makes a flight Custom.
+pub const CRAFT_ARRIVALS_LEVER: &str = "MERCS_CRAFT_ARRIVALS";
+
+/// **`MERCS_ENGINE_LOSS=crashes|on`, `hovers|off|before` or `classic`**:
+/// what a fighter or a helicopter without its engines does (`RULE` 153, ADR 0325,
+/// `mercs_sim::engine_loss`). `crashes` is Enhanced's column, `hovers`
+/// Classic's and every flight's before the version. The other one in either
+/// makes a flight Custom.
+pub const ENGINE_LOSS_LEVER: &str = "MERCS_ENGINE_LOSS";
+
+/// **`MERCS_ARENA_STARTS=dos|caves|on` or `titanium|before|windows`**: where
+/// `sol1scn1`'s three champions start (`RULE` 154, ADR 0328,
+/// `mercs_sim::arena_starts`). `dos` is both columns', each in its cave;
+/// `titanium` the 16-bit archive's, together in the middle of the arena, and
+/// every flight's before the version. It makes a flight Custom.
+pub const ARENA_STARTS_LEVER: &str = "MERCS_ARENA_STARTS";
+
+/// **`MERCS_CLAN_JENNER=iic|on` or `isjenner|before|original`**: which
+/// chassis a Clan Jenner stands on (`RULE` 155, ADR 0329,
+/// `mercs_sim::clan_jenner`). `iic` is both columns', the Jenner IIC's own;
+/// `isjenner` the Inner Sphere's, as every release has `dom1scn1`'s, and
+/// every flight's before the version. It makes a flight Custom.
+pub const CLAN_JENNER_LEVER: &str = "MERCS_CLAN_JENNER";
+
+/// **`MERCS_SCENE_FORMATIONS=standard|on` or `authored|before|original`**:
+/// whether a scene that loads no formations has the archive's standard ones
+/// (`RULE` 156, ADR 0330, `mercs_sim::scene_formations`). `standard` is both
+/// columns'; `authored` none, as every release has `wou1scn1`, and every
+/// flight's before the version. It makes a flight Custom.
+pub const SCENE_FORMATIONS_LEVER: &str = "MERCS_SCENE_FORMATIONS";
+
+/// **`MERCS_WAY_OUT=backs-off|on`, `presses|off|before` or `classic`**: what
+/// an AI ground actor does that drives and gets nowhere (`RULE` 157, ADR
+/// 0331, `mercs_sim::way_out`). `backs-off` is Enhanced's column, `presses`
+/// Classic's and every flight's before the version. The other one in either
+/// makes a flight Custom.
+pub const WAY_OUT_LEVER: &str = "MERCS_WAY_OUT";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4139,6 +4244,78 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_lost_dropship_is_waited_for_in_classic_alone_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.craft_arrivals),
+                columns: ["Awaited", "Granted"],
+                lever: CRAFT_ARRIVALS_LEVER,
+                words: &[
+                    ("awaited off before classic OFF", "Awaited"),
+                    ("granted on ON", "Granted"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_fighter_without_its_engines_crashes_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.engine_loss),
+                columns: ["Hovers", "Crashes"],
+                lever: ENGINE_LOSS_LEVER,
+                words: &[
+                    ("hovers off before classic OFF", "Hovers"),
+                    ("crashes on ON", "Crashes"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "sol1_s_champions_start_in_their_caves_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.arena_starts),
+                columns: ["Dos", "Dos"],
+                lever: ARENA_STARTS_LEVER,
+                words: &[
+                    ("titanium before windows TITANIUM", "Titanium"),
+                    ("dos caves on", "Dos"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "the_clans_jenner_is_the_iic_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.clan_jenner),
+                columns: ["Iic", "Iic"],
+                lever: CLAN_JENNER_LEVER,
+                words: &[
+                    ("isjenner before original ISJENNER", "InnerSphere"),
+                    ("iic on IIC", "Iic"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "wou1s_lance_has_its_formation_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.scene_formations),
+                columns: ["Standard", "Standard"],
+                lever: SCENE_FORMATIONS_LEVER,
+                words: &[
+                    ("authored before original AUTHORED", "Authored"),
+                    ("standard on STANDARD", "Standard"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_pressed_actor_backs_off_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.way_out),
+                columns: ["Presses", "BacksOff"],
+                lever: WAY_OUT_LEVER,
+                words: &[
+                    ("presses off before classic OFF", "Presses"),
+                    ("backs-off on ON", "BacksOff"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5225,6 +5402,69 @@ mod presentation_tests {
                 at: 149,
                 stored: &[],
                 replays: "Stuka",
+                words: &[],
+            },
+            // RULE 153: a recording at 152 replays a fighter without its engines hovers.
+            RecordingRow {
+                test: "a_fighter_without_its_engines_crashes_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.engine_loss),
+                careers: both(),
+                at: 152,
+                stored: &[],
+                replays: "Hovers",
+                words: &[],
+            },
+            // RULE 154: a recording at 153 replays sol1's champions in the
+            // middle of the arena.
+            RecordingRow {
+                test: "sol1_s_champions_start_in_their_caves_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.arena_starts),
+                careers: both(),
+                at: 153,
+                stored: &[],
+                replays: "Titanium",
+                words: &[],
+            },
+            // RULE 155: a recording at 154 replays a Clan Jenner on the Inner
+            // Sphere's chassis.
+            RecordingRow {
+                test: "the_clans_jenner_is_the_iic_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.clan_jenner),
+                careers: both(),
+                at: 154,
+                stored: &[],
+                replays: "InnerSphere",
+                words: &[],
+            },
+            // RULE 156: a recording at 155 replays wou1's lance with no
+            // formation.
+            RecordingRow {
+                test: "wou1s_lance_has_its_formation_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.scene_formations),
+                careers: both(),
+                at: 155,
+                stored: &[],
+                replays: "Authored",
+                words: &[],
+            },
+            // RULE 157: a recording at 156 replays its actors pressing on.
+            RecordingRow {
+                test: "a_pressed_actor_backs_off_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.way_out),
+                careers: both(),
+                at: 156,
+                stored: &[],
+                replays: "Presses",
+                words: &[],
+            },
+            // RULE 152: a recording at 149 replays no lost arrival granted.
+            RecordingRow {
+                test: "a_lost_dropship_is_waited_for_in_classic_alone_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.craft_arrivals),
+                careers: both(),
+                at: 149,
+                stored: &[],
+                replays: "Awaited",
                 words: &[],
             },
             // RULE 149: a recording at 147 replays without a hired fighter.
@@ -6945,6 +7185,13 @@ pub fn selftest_screens(bytes: &[u8]) {
     if std::env::var_os("MERCS_SELFTEST_AEROTECH_PAGES").is_some() {
         review_aerotech(&mut shell, &archive, &mut shoot);
         println!("selftest-shell: aerotech ok");
+        return;
+    }
+    // `MERCS_SELFTEST_LANCE_PAGES`: the pages that say how many lancemates a
+    // mission takes (ADR 0330), and nothing else.
+    if std::env::var_os("MERCS_SELFTEST_LANCE_PAGES").is_some() {
+        review_lance_limit(&mut shell, &archive, &touch_flag, &mut shoot);
+        println!("selftest-shell: lance ok");
         return;
     }
     if let Some(seed) = random_seed {
@@ -10471,6 +10718,54 @@ fn review_aerotech(shell: &mut Shell, archive: &Archive, shoot: &mut impl FnMut(
         shell.select_tab(mercs_shell::Tab::Personnel);
         shell.personnel_family(mercs_shell::shell::PersonnelFamily::Support);
         shoot(&format!("aerotech-{name}"), shell);
+    }
+}
+
+/// **A company with three hired pilots in Mechs** on the way to a mission
+/// that takes them all (`bet1scn1`), one (`wou1scn1`) and none (`sig3scn1`):
+/// the contract, the briefing with its lance and the roster.
+fn review_lance_limit(
+    shell: &mut Shell,
+    archive: &Archive,
+    flag: &std::cell::Cell<Option<(&'static str, bool)>>,
+    shoot: &mut impl FnMut(&str, &mut Shell),
+) {
+    shell.select_tab(mercs_shell::Tab::Contracts);
+    shell.select_offer(0);
+    review_briefing(shell, archive);
+    let career = shell.career.as_mut().expect("a company");
+    for name in ["R. Tanaka", "K. Jones", "M. Weiss"] {
+        let person = career.allocate_identity();
+        career.crew.push(mercs_campaign::career::Person {
+            resource: None,
+            name: name.into(),
+            identity: Some(person),
+            assigned_mech: None,
+            attributes: [-1; mercs_campaign::career::ATTRIBUTE_SLOTS],
+            salary: 10_000,
+            text_a: String::new(),
+            text_b: String::new(),
+            biography: String::new(),
+            is_player: false,
+        });
+        let mut mech = career.hangar[0].clone();
+        let identity = career.allocate_identity();
+        mech.identity = Some(identity);
+        mech.assigned_crew = None;
+        career.hangar.push(mech);
+        mercs_campaign::personnel::assign(career, person, identity).expect("a free Mech");
+    }
+    for scene in ["bet1scn1", "wou1scn1", "sig3scn1"] {
+        shell.contract.as_mut().expect("a contract").scenario = scene.into();
+        shell.select_tab(mercs_shell::Tab::Contracts);
+        shoot(&format!("lance-{scene}-contract"), shell);
+        shell.screen = mercs_shell::Screen::Briefing;
+        flag.set(Some((screens::TOUCH_BRIEFING_LANCE, true)));
+        shoot(&format!("lance-{scene}-briefing"), shell);
+        flag.set(None);
+        shell.select_tab(mercs_shell::Tab::Personnel);
+        shell.personnel_family(mercs_shell::shell::PersonnelFamily::Crew);
+        shoot(&format!("lance-{scene}-roster"), shell);
     }
 }
 
@@ -16160,6 +16455,17 @@ mod screens {
         {
             briefing.aerotech = Some(mercs_coop::page::AEROTECH_STAYS.to_owned());
         }
+        // And who of the lance goes: the players, then the AI mates the
+        // mission takes (ADR 0330).
+        if let View::Briefing(briefing) = &mut view
+            && let Some((connected, loan)) = crate::coop_host::with(|h| {
+                h.lobby()
+                    .map(|lobby| (lobby.connected(), lobby.loan().cloned()))
+            })
+        {
+            (briefing.lance, briefing.lance_limit) =
+                shell.coop_lance(&connected, loan.as_ref(), archive);
+        }
         // The main menu's drawing says it is up (`main_menu`), for the
         // first-connect prompt.
         crate::devices::prompt::with(|p| p.main_menu = false);
@@ -16827,7 +17133,7 @@ mod screens {
                                 });
                                 ui.add_space(4.0);
                             }
-                            if let Some(words) = &briefing.aerotech {
+                            for words in briefing.lance_limit.iter().chain(&briefing.aerotech) {
                                 muted(ui, words);
                             }
                             for words in &briefing.damaged {

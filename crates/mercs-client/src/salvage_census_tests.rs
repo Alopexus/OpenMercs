@@ -304,6 +304,39 @@ fn census_of_what_a_debrief_may_offer_as_salvage() {
     );
 }
 
+/// **The Clans' Jenner is recorded as the Jenner IIC it is** (`RULE` 155,
+/// ADR 0329): `dom1scn1`'s, killed by the player, leaves one hostile wreck
+/// credited to him, under its chassis's key, and the record resolves to the
+/// Jenner IIC's own configuration. Under the rule before
+/// (`MERCS_CLAN_JENNER=isjenner`) it was the Inner Sphere's Jenner. The
+/// mission itself offers no salvage.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn the_clans_jenner_leaves_a_jenner_iic() {
+    let source = archive();
+    let (mut client, flight) = flown(&source, "dom1scn1");
+    let wreck = wrecks(&client)
+        .into_iter()
+        .find(|w| w.configuration == "jnr00std")
+        .expect("dom1scn1's Clan Jenner");
+    println!("the Clans' Jenner: {wreck:?}");
+    let record = killed_by_the_player(&mut client, &flight, wreck.ai).expect("its record");
+    let candidate =
+        mercs_campaign::salvage::Candidate::from_record(&record, 0, &source).expect("resolves");
+    println!(
+        "the Clans' Jenner: record {}, {}",
+        record.chassis, candidate.mech.designation
+    );
+    assert_eq!(wreck.chassis, "jenner");
+    assert_eq!(record.chassis, "jnr00");
+    assert_eq!(record.label, "Unknown Mech");
+    assert!(
+        candidate.mech.designation.eq_ignore_ascii_case("jnr00std"),
+        "{}",
+        candidate.mech.designation
+    );
+}
+
 /// A company of its own, in a folder of its own.
 fn scratch_store(name: &str) -> SaveStore {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

@@ -923,6 +923,18 @@ mod tests {
                     hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
                     hired_model: mercs_campaign::ruleset::HiredModel::Stuka,
                     leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
+                    // Nor a lost arrival granted (152).
+                    craft_arrivals: mercs_campaign::ruleset::CraftArrivals::Awaited,
+                    // Nor a fighter's crash without its engines (153).
+                    engine_loss: mercs_campaign::ruleset::EngineLoss::Hovers,
+                    // Nor sol1's champions in their caves (154).
+                    arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
+                    // Nor a Clan Jenner on its own chassis (155).
+                    clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
+                    // Nor wou1's lance in its formation (156).
+                    scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
+                    // Nor an actor's way out of what it presses on (157).
+                    way_out: mercs_campaign::ruleset::WayOut::Presses,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1225,6 +1237,18 @@ mod tests {
                 hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
                 hired_model: mercs_campaign::ruleset::HiredModel::Stuka,
                 leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
+                // Nor a lost arrival granted (152).
+                craft_arrivals: mercs_campaign::ruleset::CraftArrivals::Awaited,
+                // Nor a fighter's crash without its engines (153).
+                engine_loss: mercs_campaign::ruleset::EngineLoss::Hovers,
+                // Nor sol1's champions in their caves (154).
+                arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
+                // Nor a Clan Jenner on its own chassis (155).
+                clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
+                // Nor wou1's lance in its formation (156).
+                scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
+                // Nor an actor's way out of what it presses on (157).
+                way_out: mercs_campaign::ruleset::WayOut::Presses,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

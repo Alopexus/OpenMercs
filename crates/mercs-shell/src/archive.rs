@@ -47,6 +47,18 @@ fn decode_orders(bytes: &[u8]) -> Option<String> {
 
 /// Read one briefing from the lobby's shared archive without copying the PRJ.
 pub(crate) fn orders_from(bytes: &[u8], name: &str) -> Option<String> {
+    decode_orders(bwd_from(bytes, name)?)
+}
+
+/// `scene`'s starmate limit from the lobby's shared archive, as
+/// [`Archive`]'s own.
+pub(crate) fn starmate_limit_from(bytes: &[u8], scene: &str) -> Option<i32> {
+    use mercs_formats::starmates;
+    starmates::limit(bwd_from(bytes, &starmates::resource_of(scene))?)
+}
+
+/// One `BWD` resource's content by name.
+fn bwd_from<'a>(bytes: &'a [u8], name: &str) -> Option<&'a [u8]> {
     let group = prj_directory::parse_group(bytes, "BWD").ok()?;
     let id = group
         .symbols
@@ -54,7 +66,7 @@ pub(crate) fn orders_from(bytes: &[u8], name: &str) -> Option<String> {
         .find(|s| s.name.eq_ignore_ascii_case(name))?
         .resource_id;
     let entry = group.resources.iter().find(|e| e.id == id)?;
-    decode_orders(prj_directory::resource_content(bytes, entry).ok()?)
+    prj_directory::resource_content(bytes, entry).ok()
 }
 
 impl Archive {

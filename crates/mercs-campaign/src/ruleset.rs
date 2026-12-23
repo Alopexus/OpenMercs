@@ -2300,6 +2300,103 @@ pub enum HiredModel {
     Own,
 }
 
+/// **Whether an order that waits for a lost DropShip goes on** (`RULE`
+/// version 152, Enhanced's column, ADR 0324): a mission whose table waits
+/// for a DropShip to arrive goes on when it would have, though it was shot
+/// down first. Classic waits for good, as both original builds do, and so
+/// does every recording made before 152. `MERCS_CRAFT_ARRIVALS=awaited` (or
+/// `off`, `before`), `granted` (or `on`). See `mercs_sim::craft_arrivals`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CraftArrivals {
+    /// It waits for good: Classic's column and every recording made before
+    /// `RULE` version 152.
+    Awaited,
+    /// It goes on when the DropShip would have arrived: Enhanced's column.
+    Granted,
+}
+
+/// **What a fighter or a helicopter does once its engines are shot out**
+/// (`RULE` version 153, Enhanced's column, ADR 0325): in an atmosphere it falls
+/// along its path and is destroyed where it meets the ground. Classic's
+/// hangs where it lost them, as both original builds', and so does every
+/// recording's made before 153. **Classic's value is one line,
+/// [`Rules::CLASSIC`]'s.** `MERCS_ENGINE_LOSS=hovers` (or `off`, `before`),
+/// `crashes` (or `on`). See `mercs_sim::engine_loss`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineLoss {
+    /// It hovers: Classic's column and every recording made before `RULE`
+    /// version 153.
+    Hovers,
+    /// It comes down and is destroyed: Enhanced's column.
+    Crashes,
+}
+
+/// **Where `sol1scn1`'s three champions start** (`RULE` version 154, ADR
+/// 0328; both columns the same): a correction of the original's data. The
+/// 16-bit Titanium archive's three markers stand together in the middle of
+/// the arena; the DOS release's and the 8-bit Titanium's in the three caves
+/// the player's own start leaves free. Every recording made before 154
+/// replays the middle. `MERCS_ARENA_STARTS=titanium` (or `before`,
+/// `windows`) for it, `dos` (or `caves`, `on`) for the caves. See
+/// `mercs_sim::arena_starts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArenaStarts {
+    /// Together in the middle: the 16-bit Titanium archive's, and every
+    /// recording made before `RULE` version 154.
+    Titanium,
+    /// Each in its cave, as the DOS release has them: both columns.
+    Dos,
+}
+
+/// **Which chassis a Clan Jenner stands on** (`RULE` version 155, ADR 0329;
+/// both columns the same): a correction of the original's data. Every
+/// release puts `dom1scn1`'s "Unknown Mech", which carries the Jenner IIC's
+/// weapons, on the Inner Sphere Jenner's chassis. Every recording made
+/// before 155 replays that. `MERCS_CLAN_JENNER=isjenner` (or `before`,
+/// `original`) for it, `iic` (or `on`) for the Jenner IIC's own. See
+/// `mercs_sim::clan_jenner`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClanJenner {
+    /// The Inner Sphere Jenner's, as every release has it, and every
+    /// recording made before `RULE` version 155.
+    InnerSphere,
+    /// The Jenner IIC's own: both columns.
+    Iic,
+}
+
+/// **Whether a scene that loads no formations has the standard ones**
+/// (`RULE` version 156, ADR 0330; both columns the same): a correction of the
+/// original's data. `wou1scn1` names its groups' formation, `Star`, and is
+/// the one scene of 108 that does not include the resource defining it, so
+/// every lancemate starts inside the player. Every recording made before 156
+/// replays that. `MERCS_SCENE_FORMATIONS=authored` (or `before`, `original`)
+/// for it, `standard` (or `on`) for the formation it names. See
+/// `mercs_sim::scene_formations`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneFormations {
+    /// None, as every release has it, and every recording made before
+    /// `RULE` version 156.
+    Authored,
+    /// The archive's ten, as every other scene loads them: both columns.
+    Standard,
+}
+
+/// **What an AI ground actor does that drives and gets nowhere** (`RULE`
+/// version 157, Enhanced's column, ADR 0331): it backs off and goes round
+/// what holds it, whatever its state. Classic's presses on, as in both
+/// original builds, and so does every recording's made before 157.
+/// **Classic's value is one line, [`Rules::CLASSIC`]'s.**
+/// `MERCS_WAY_OUT=presses` (or `off`, `before`), `backs-off` (or `on`). See
+/// `mercs_sim::way_out`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayOut {
+    /// It presses on: Classic's column and every recording made before
+    /// `RULE` version 157.
+    Presses,
+    /// It backs off and goes round: Enhanced's column.
+    BacksOff,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2815,6 +2912,24 @@ pub struct Rules {
     /// (`RULE` version 151, its byte after 150's): the player's group's in
     /// both.
     pub leader_selector: LeaderSelector,
+    /// Whether an order that waits for a lost DropShip goes on (`RULE`
+    /// version 152): not in Classic, it does in Enhanced.
+    pub craft_arrivals: CraftArrivals,
+    /// What a fighter or a helicopter without its engines does (`RULE` version
+    /// 153): hovers in Classic, crashes in Enhanced.
+    pub engine_loss: EngineLoss,
+    /// Where `sol1scn1`'s three champions start (`RULE` version 154): in
+    /// their caves in both columns.
+    pub arena_starts: ArenaStarts,
+    /// Which chassis a Clan Jenner stands on (`RULE` version 155): the
+    /// Jenner IIC's in both columns.
+    pub clan_jenner: ClanJenner,
+    /// Whether a scene that loads no formations has the standard ones
+    /// (`RULE` version 156): it has in both columns.
+    pub scene_formations: SceneFormations,
+    /// What an AI ground actor does that drives and gets nowhere (`RULE`
+    /// version 157): presses on in Classic, backs off in Enhanced.
+    pub way_out: WayOut,
 }
 
 impl Rules {
@@ -3113,6 +3228,21 @@ impl Rules {
         hired_model: HiredModel::Own,
         // A wingman is sent back to the player (RULE 151, ADR 0323).
         leader_selector: LeaderSelector::PlayersGroup,
+        // A lost arrival is waited for (RULE 152, ADR 0324), as in both builds.
+        craft_arrivals: CraftArrivals::Awaited,
+        // A fighter without its engines hovers (RULE 153, ADR 0325), as in
+        // both builds: `Crashes` here gives Classic the crash.
+        engine_loss: EngineLoss::Hovers,
+        // sol1's champions start in their caves (RULE 154, ADR 0328), as in
+        // the DOS release.
+        arena_starts: ArenaStarts::Dos,
+        // A Clan Jenner is the Jenner IIC (RULE 155, ADR 0329).
+        clan_jenner: ClanJenner::Iic,
+        // wou1's lance stands in its formation (RULE 156, ADR 0330).
+        scene_formations: SceneFormations::Standard,
+        // An actor that gets nowhere presses on (RULE 157, ADR 0331), as in
+        // both builds: `BacksOff` here gives Classic the way out.
+        way_out: WayOut::Presses,
     };
 
     /// The project's departures, every one: the default.
@@ -3380,6 +3510,18 @@ impl Rules {
         hired_model: HiredModel::Own,
         // A wingman is sent back to the player (RULE 151, ADR 0323).
         leader_selector: LeaderSelector::PlayersGroup,
+        // A lost arrival is granted (RULE 152, ADR 0324).
+        craft_arrivals: CraftArrivals::Granted,
+        // A fighter without its engines crashes (RULE 153, ADR 0325).
+        engine_loss: EngineLoss::Crashes,
+        // sol1's champions start in their caves (RULE 154, ADR 0328).
+        arena_starts: ArenaStarts::Dos,
+        // A Clan Jenner is the Jenner IIC (RULE 155, ADR 0329).
+        clan_jenner: ClanJenner::Iic,
+        // wou1's lance stands in its formation (RULE 156, ADR 0330).
+        scene_formations: SceneFormations::Standard,
+        // An actor that gets nowhere backs off (RULE 157, ADR 0331).
+        way_out: WayOut::BacksOff,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4417,6 +4559,30 @@ mod tests {
             hired_conduct: HiredConduct::Escort, HiredConduct::Evades
             => {hired_conduct: HiredConduct::Escort}, {hired_conduct: HiredConduct::Defends},
                {hired_conduct: HiredConduct::Direct}, {hired_conduct: HiredConduct::Evades});
+        // RULE 152's craft arrivals: Enhanced's alone.
+        row!("the_craft_arrivals_part_the_columns";
+            craft_arrivals: CraftArrivals::Awaited, CraftArrivals::Granted
+            => {craft_arrivals: CraftArrivals::Awaited}, {craft_arrivals: CraftArrivals::Granted});
+        // RULE 153's engine loss: Enhanced's alone.
+        row!("the_engine_loss_parts_the_columns";
+            engine_loss: EngineLoss::Hovers, EngineLoss::Crashes
+            => {engine_loss: EngineLoss::Hovers}, {engine_loss: EngineLoss::Crashes});
+        // RULE 154's arena starts: both presets in the caves.
+        row!("both_presets_start_sol1_s_champions_in_their_caves";
+            arena_starts: ArenaStarts::Dos, ArenaStarts::Dos
+            => {arena_starts: ArenaStarts::Titanium});
+        // RULE 155's Clan Jenner: both presets the Jenner IIC.
+        row!("both_presets_give_the_clans_jenner_its_own_chassis";
+            clan_jenner: ClanJenner::Iic, ClanJenner::Iic
+            => {clan_jenner: ClanJenner::InnerSphere});
+        // RULE 156's scene formations: both presets the standard ones.
+        row!("both_presets_give_wou1_the_standard_formations";
+            scene_formations: SceneFormations::Standard, SceneFormations::Standard
+            => {scene_formations: SceneFormations::Authored});
+        // RULE 157's way out: Enhanced's alone.
+        row!("the_way_out_parts_the_columns";
+            way_out: WayOut::Presses, WayOut::BacksOff
+            => {way_out: WayOut::Presses}, {way_out: WayOut::BacksOff});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's
