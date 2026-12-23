@@ -993,7 +993,8 @@ stills with plants needs several runs a side.
 | No mountain look at all (`MERCS_MOUNTAIN_LOOK=off`) | 2.71 | 8.65 |
 | `MERCS_MATERIAL_ANISOTROPY=4` | 4.59 | 10.55 |
 
-The cheaper look shows on `lut4scn1`: a near mound's pale stones fade into it. It is not the default there.
+The cheaper look shows on `lut4scn1`: a near mound's pale stones fade into it. **It is the default there since the
+owner's word on 1:1 stills, the same day** (`mountain_look::LEAN_SCENES`); `MERCS_MOUNTAIN_LEAN=off` for the look as it was.
 
 ## Unfinished
 

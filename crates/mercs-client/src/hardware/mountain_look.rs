@@ -468,14 +468,25 @@ pub fn desert_scene(scene: &str) -> bool {
         == Some(mercs_dressing::biome::Biome::Desert)
 }
 
+/// **The scenes that take the pick with no desert about them**: `lut4scn1`,
+/// on the owner's word on 1:1 stills (2026-12-23), a near mound's pale stones
+/// softer for it. Its remade rock cost a GTX 960 5.8 ms a frame, 3.8 so.
+pub const LEAN_SCENES: [&str; 1] = ["lut4scn1"];
+
+/// Whether `scene` takes [`DESERT_LEAN`] with the lever unset.
+#[must_use]
+pub fn lean_scene(scene: &str) -> bool {
+    desert_scene(scene) || LEAN_SCENES.contains(&scene.trim().to_ascii_lowercase().as_str())
+}
+
 /// **What [`LEAN_LEVER`]'s word asks on `scene`**: unset or blank,
-/// [`DESERT_LEAN`] on a desert scene ([`desert_scene`]) and none elsewhere;
+/// [`DESERT_LEAN`] on a desert scene and on [`LEAN_SCENES`], none elsewhere;
 /// else [`lean_of`] the word, so `off` (or `none`, or any word that names
 /// no candidate) is the look as it was, to the byte.
 #[must_use]
 pub fn lean_on(word: Option<&str>, scene: &str) -> Lean {
     match word.map(str::trim) {
-        None | Some("") if desert_scene(scene) => DESERT_LEAN,
+        None | Some("") if lean_scene(scene) => DESERT_LEAN,
         _ => lean_of(word),
     }
 }
@@ -2114,6 +2125,10 @@ pub(super) mod tests {
             ]
         );
         assert!(desert_scene("SIG2SCN1") && desert_scene(" mcc1scn1 "));
+        // And the one approved by itself, which is no desert.
+        assert!(!desert_scene("lut4scn1"));
+        assert_eq!(lean_on(None, "LUT4SCN1"), DESERT_LEAN);
+        assert_eq!(lean_on(Some("off"), "lut4scn1"), Lean::default());
         for scene in &deserts {
             for word in [None, Some(""), Some("  ")] {
                 assert_eq!(lean_on(word, scene), DESERT_LEAN, "{scene} {word:?}");
