@@ -14,7 +14,7 @@ pub const LEAD_TESTERS: [&str; 3] = ["Jerad2142", "Mechwarrior414712", "Matt Naw
 
 /// The others, each as he spells it.
 pub const MORE_TESTERS: [&str; 25] = [
-    "ABC",
+    "ArmoredBeercan",
     "burnup",
     "Darxio",
     "DEADMEAT2463",
@@ -108,7 +108,7 @@ The OpenMercs Discord community
 * Jerad2142
 * Mechwarrior414712
 * Matt Nawrocki
-ABC
+ArmoredBeercan
 burnup
 Darxio
 DEADMEAT2463
