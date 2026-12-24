@@ -161,7 +161,7 @@ Enhanced also changes more than the page lists (weapon timing and damage, how Me
 
 Classic's picture keeps the original's artefacts that have not been corrected. The texture filter, the damage shade, the order of effects and the death card are corrected in Classic too.
 
-Nine of the original's Mech chassis have remade models: Atlas, Catapult, Centurion, Commando, Crab, IS Jenner, Kit Fox, Panther and Timber Wolf. Every other chassis draws the archive's model in both presets.
+Eighteen of the original's Mech chassis have remade models: Assassin, Atlas, Awesome, Catapult, Centurion, Commando, Crab, Flashman, Hunchback, IS Jenner, Javelin, Kit Fox, Nova, Panther, Stalker, Summoner, Timber Wolf and Warhawk. Every other chassis draws the archive's model in both presets.
 
 ---
 
@@ -648,7 +648,6 @@ What is still open in this version:
 
 - Eighteen of the original's Mech chassis are remade. The others fly with the original's models in both presets.
 - Play over the internet has had few real matches. Everyone needs the same version.
-- Some recorded flights still play differently on Linux than on Windows. In a net game or co-op the host decides, so everyone sees the same result.
 - VR has not been tried on Linux.
 - The Windows programs have no publisher signature, and the Mac app is not notarised.
 - Nine missions play the original's own "NO DATA AVAILABLE" briefing clip, because no other exists.
