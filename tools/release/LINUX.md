@@ -20,12 +20,12 @@ The setup names anything it cannot find and installs regardless.
 | `mercs-update-linux-x64` | `linux.sh`: the verifier from the packed runtime, byte for byte. The setup carries the same; the file is for checking a release |
 | `OpenMercs-SDK-linux-x64.zip` | `tools/addons/bundle.py` |
 
-A player downloads `OpenMercs-Setup-linux-x64.sh` alone and runs it with `bash`. It asks GitHub for the latest release, says how much there is to download and how much room it needs, and asks before it starts. With the packs, the `.json` and the `.sig` beside it, it installs from those and uses no network. With some of them it names the others and offers the download. See [decision 0342](../../docs/decisions/0342-one-file-to-download.md).
+A player downloads `OpenMercs-Setup-linux-x64.sh` alone and runs it with `bash`. It asks GitHub for the latest release, says how much there is to download and how much room it needs, and asks before it starts. With the packs, the `.json` and the `.sig` beside it, it installs from those and uses no network. With some of them it names the others, copies what is whole and offers to download the rest. See [decision 0342](../../docs/decisions/0342-one-file-to-download.md).
 
 | Option | What it does |
 | --- | --- |
-| `--download` | Fetch the latest release and install it, no questions. For scripts: without a terminal the setup downloads only when told to |
-| `--package DIR` | Install from the package in that folder, no network |
+| `--download` | Fetch the latest release and install it, no questions. For scripts: without a terminal the setup downloads only when told to. What is whole beside the setup, or in `--package`, is copied and not fetched again |
+| `--package DIR` | Use the files in that folder, or in the folders directly in it, by what is in them. All there: no network. Some: only the rest is downloaded, after a question or with `--download` |
 | `--dest DIR`, `--no-menu` | Another folder; no menu entry |
 | `--forget` | Delete an unfinished download |
 | `--repair`, `--remove` | Restore the installed version, from a package or with `--download`; take it away |

@@ -84,30 +84,42 @@ internal sealed partial class Setup {
     async Task MissingFiles(string install){
         var packs=Directory.GetFiles(Here,"windows-x64-*.pack").OrderBy(f=>f).ToArray();
         var all=packs.Concat(new[]{"windows-x64.json","windows-x64.sig"}.Select(f=>Path.Combine(Here,f))).ToArray();
-        string away=Directory.CreateDirectory(Path.Combine(Here,"away")).FullName;
+        string away=Directory.CreateDirectory(Path.Combine(Here,"away","deeper")).FullName;
         Action<string> take=f=>File.Move(f,Path.Combine(away,Path.GetFileName(f)));
         Action<string> bring=f=>File.Move(Path.Combine(away,Path.GetFileName(f)),f);
-        Expect(packs.Length>1&&Missing(Here)==null,"a whole package misses nothing");
+        Expect(packs.Length>1&&Complete(Here),"a whole package misses nothing");
         Expect(!download&&!Alone(Here),"I0 a whole package is used, and no feed");
         foreach(var f in all)take(f);
         Expect(Alone(Here),"I0 a setup alone downloads");
         foreach(var f in all.Where(f=>f!=packs[1]))bring(f);
         Expect(!Alone(Here),"I0 part of a package is not a setup alone");
-        page=Page.Missing;Render();
-        Expect(next.Text=="DOWNLOAD AND INSTALL"&&another.Visible&&another.Text=="CHECK AGAIN"&&Said().Contains("same folder as this setup")
-            &&Said().Contains(ReleasePage),"I0 part of a package offers both ways");
-        Expect(page==Page.Missing&&Said().Contains(Path.GetFileName(packs[1]))&&!Said().Contains(Path.GetFileName(packs[0])),"I0 the one pack missing is named");
-        Shot("I0-one");
+        Examine(Here);
+        Expect(files==null&&Heading()=="LOOKING AT YOUR FILES","I0 the files are looked at");
+        await Until(()=>files!=null,"a look at the files");
+        Expect(page==Page.Files&&Said().Contains("MISSING")&&Said().Contains(Path.GetFileName(packs[1]))&&!Said().Contains(Path.GetFileName(packs[0]))
+            &&Said().Contains((packs.Length-1)+" of its "+packs.Length+" packs")&&next.Text==Again&&!another.Visible,"I0 the one pack missing is named, and no feed here ("+Said()+")");
+        Shot("I0-no-network");
         bring(packs[1]);
         var good=File.ReadAllBytes(packs[1]);
-        File.WriteAllBytes(packs[1],good.Take(good.Length-1).ToArray());
-        another.PerformClick();
-        Expect(page==Page.Missing&&Said().Contains("NOT COMPLETE"),"I0 a pack cut off is named");
-        Shot("I0-cut");
         var bad=(byte[])good.Clone();bad[bad.Length/2]^=1;
+        foreach(var spoiled in new[]{good.Take(good.Length-1).ToArray(),bad}){
+            File.WriteAllBytes(packs[1],spoiled);
+            next.PerformClick();
+            await Until(()=>files!=null,"a second look");
+            Expect(!files.Whole&&Said().Contains("NOT WHOLE")&&Said().Contains(Path.GetFileName(packs[1])),"I0 a pack that is not whole is named");
+        }
+        Expect(File.ReadAllBytes(packs[1]).SequenceEqual(bad),"I0 and left as it is");
+        File.WriteAllBytes(packs[1],good);
+        next.PerformClick();
+        await Until(()=>files!=null,"a last look");
+        Expect(files.Whole&&next.Text=="CONTINUE","I0 goes on once all are there");
+        Shot("I0-complete");
+        next.PerformClick();
+        Expect(page==Page.Notice&&!download&&package==Here,"I0 and installs from them");
+        // A pack that is damaged behind the first glance.
+        files=null;page=Page.Welcome;Render();
+        Expect(!another.Visible,"I0 a whole package needs no choice of files");
         File.WriteAllBytes(packs[1],bad);
-        another.PerformClick();
-        Expect(page==Page.Welcome&&!download&&!another.Visible&&another.Text=="CHOOSE ANOTHER FOLDER","I0 goes on once all are there");
         string before=root;root=install;
         page=retry=Page.Shortcuts;
         // The verifier is the setup's own: none has to be beside it.
@@ -169,7 +181,7 @@ internal sealed partial class Setup {
         another.PerformClick();
         Expect(page==Page.Folder,"I7 return to folder");
         next.PerformClick();
-        package=Path.Combine(Here,"missing");
+        package=Directory.CreateDirectory(Path.Combine(Here,"missing")).FullName;
         await Execute();
         Expect(page==Page.Failed&&!Directory.Exists(install)&&Registry.CurrentUser.ValueCount==0,"I7 incomplete package writes nothing");
         Shot("I7-package");
@@ -274,7 +286,7 @@ internal sealed partial class Setup {
     // The setup alone in its folder. The feed stands in for GitHub.
     async Task Download(){
         string install=Path.Combine(Here,"Métal 世界 OpenMercs"),kept=Kept(install);
-        Expect(download&&page==Page.Welcome&&Said().Contains("downloads the latest release")&&!another.Visible,"D1 a setup alone goes to the feed");
+        Expect(download&&page==Page.Welcome&&Said().Contains("downloads the latest release")&&another.Visible&&another.Text==Mine&&next.Text=="CONTINUE","D1 a setup alone goes to the feed");
         Shot("D1-welcome");
         agree.Checked=true;root=install;
         page=Page.Folder;Render();
@@ -293,11 +305,13 @@ internal sealed partial class Setup {
         await Refused(".sig","does not carry OpenMercs' own signature","signature");
         await Refused("short","did not arrive whole","manifest-cut");
         string feed=System.Environment.GetEnvironmentVariable("OPENMERCS_FIXTURE");
+        await OwnFiles();
+        page=Page.Folder;root=install;
         Feed("slow");
         System.Environment.SetEnvironmentVariable("OPENMERCS_FIXTURE","http://127.0.0.1:9");
         latest=null;page=Page.Folder;Render();
         await Until(()=>page==Page.Failed,"no network");
-        Expect(Said().Contains("on the internet"),"D3 no network ("+Said()+")");
+        Expect(Said().Contains("on the internet")&&body.Controls.OfType<ActionButton>().Any(c=>c.Text==Mine),"D3 no network, and the way with files ("+Said()+")");
         Shot("D3-offline");
         System.Environment.SetEnvironmentVariable("OPENMERCS_FIXTURE",feed);
         next.PerformClick();
@@ -392,6 +406,69 @@ internal sealed partial class Setup {
         Shot("D10-repaired");
         RunHelper(root,"verify");
         repair=false;
+    }
+    // Files downloaded by hand, in a folder of the player's own.
+    async Task OwnFiles(){
+        string feed=System.Environment.GetEnvironmentVariable("OPENMERCS_FIXTURE"),from=Path.GetDirectoryName(Here.TrimEnd(Path.DirectorySeparatorChar));
+        string mine=Directory.CreateDirectory(Path.Combine(Here,"My files")).FullName,below=Directory.CreateDirectory(Path.Combine(mine,"below")).FullName;
+        var packs=Directory.GetFiles(from,"windows-x64-*.pack").OrderBy(f=>f).ToArray();
+        foreach(var f in packs.Concat(Directory.GetFiles(from,"windows-x64.*")))File.Copy(f,Path.Combine(below,Path.GetFileName(f)));
+        // All of them, one folder down, and no network at all.
+        System.Environment.SetEnvironmentVariable("OPENMERCS_FIXTURE","http://127.0.0.1:9");
+        Examine(mine);await Until(()=>files!=null,"the files");
+        Expect(files.Whole&&Said().Contains("every one is whole")&&next.Text=="CONTINUE","M1 complete files, a folder down ("+Said()+")");
+        next.PerformClick();
+        root=Path.Combine(Here,"From files");page=Page.Folder;Render();
+        Expect(!download&&next.Enabled&&detail.Text.StartsWith("Needs"),"M1 their room is counted ("+detail.Text+")");
+        page=retry=Page.Shortcuts;await Execute();
+        Expect(page==Page.Done&&File.Exists(Path.Combine(root,"current.json")),"M1 installed from them ("+Said()+")");
+        RunHelper(root,"verify");
+        removing=true;await Execute();
+        Expect(page==Page.Removed,"M1 removed again");
+        removing=existing=false;
+        System.Environment.SetEnvironmentVariable("OPENMERCS_FIXTURE",feed);
+        // One is missing, one is damaged, one has a browser's second name.
+        string gone=Path.Combine(below,Path.GetFileName(packs[1])),spoiled=Path.Combine(below,Path.GetFileName(packs[2])),named=Path.Combine(below,Path.GetFileName(packs[0]));
+        File.Delete(gone);
+        using(var f=File.OpenWrite(spoiled))f.WriteByte((byte)(File.ReadAllBytes(packs[2])[0]^1));
+        File.Move(named,named.Replace(".pack"," (1).pack"));
+        Func<string> all=()=>String.Join("|",Directory.GetFiles(mine,"*",SearchOption.AllDirectories).OrderBy(f=>f).Select(f=>f+BitConverter.ToString(Digest(f))));
+        string before=all();
+        Feed("");
+        Examine(mine);await Until(()=>files!=null,"part of the files");
+        Expect(!files.Whole&&files.Have>0&&next.Text=="DOWNLOAD THE REST"&&another.Text==Again&&another.Visible
+            &&Said().Contains("MISSING")&&Said().Contains(Path.GetFileName(gone))&&Said().Contains("NOT WHOLE")&&Said().Contains(Path.GetFileName(spoiled))
+            &&!Said().Contains(Path.GetFileName(named)),"M2 what is there and what is not ("+Said()+")");
+        Shot("M2-part");
+        next.PerformClick();
+        Expect(page==Page.Notice&&download&&own==mine,"M2 the rest is downloaded");
+        root=Path.Combine(Here,"From part");page=Page.Folder;Render();
+        Expect(next.Enabled&&detail.Text.Contains("copied from your files"),"M2 the copies are counted ("+detail.Text+")");
+        Shot("M2-room");
+        Feed("slow");
+        page=retry=Page.Shortcuts;var work=Execute();
+        await Until(()=>doing!=null&&doing.Text.StartsWith("Copying from your files"),"the copies");
+        Expect(back.Visible&&stoppable,"M2 a copy can be stopped");
+        Shot("M2-copying");
+        await work;
+        Expect(page==Page.Done&&!Directory.Exists(Kept(root)),"M2 installed ("+Said()+")");
+        RunHelper(root,"verify");
+        Expect(all()==before,"M2 the player's files are as they were");
+        removing=true;await Execute();
+        Expect(page==Page.Removed,"M2 removed again");
+        removing=existing=false;
+        // Nothing of OpenMercs, and the ones of another release.
+        Examine(Directory.CreateDirectory(Path.Combine(Here,"Empty")).FullName);await Until(()=>files!=null,"an empty folder");
+        Expect(files.State=="none"&&next.Text=="DOWNLOAD THE LATEST"&&Heading()=="NO FILES FOUND","M3 none ("+Said()+")");
+        Shot("M3-none");
+        package=mine;files=Read(new List<string>{"FILES complete 1.0.0 3100000000 older","SAY These are all the files of OpenMercs 1.0.0, and every one is whole. The setup installs from them and uses no network.",
+            "SAY ","SAY They are older than this setup, which belongs to 1.0.1. You can install them and let the launcher update, or download the latest release."});
+        Render();
+        Expect(another.Visible&&another.Text=="DOWNLOAD THE LATEST"&&next.Text=="CONTINUE","M4 a complete older release leaves the choice");
+        Shot("M4-older");
+        another.PerformClick();
+        Expect(download&&own==null&&page==Page.Notice,"M4 the latest instead");
+        files=null;latest=null;
     }
     string HelperOf(string dir){
         using(var p=new System.Diagnostics.Process{StartInfo=Start(Carried(),"fetch "+Quote(dir)+" --progress --attended")}){

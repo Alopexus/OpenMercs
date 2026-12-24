@@ -15,6 +15,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 mod fetch;
+mod own;
+use own::Own;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn require(ok: bool, msg: &str) -> Result<()> {
     if ok { Ok(()) } else { Err(msg.into()) }
@@ -258,11 +260,14 @@ fn verify_signature(data: &[u8], sig: &[u8], keys: &str) -> Result<Manifest> {
     Err("untrusted release signature or no configured key".into())
 }
 fn manifest(dir: &Path) -> Result<Manifest> {
-    let m = verify_signature(
+    described(
         &fs::read(checked(dir, "release.json")?)?,
         &fs::read(checked(dir, "release.sig")?)?,
-        TRUSTED_KEYS,
-    )?;
+    )
+}
+/// A release's list, its signature and everything it says checked.
+fn described(data: &[u8], sig: &[u8]) -> Result<Manifest> {
+    let m = verify_signature(data, sig, TRUSTED_KEYS)?;
     require(
         m.schema == 1
             && m.channel == channel()
@@ -747,7 +752,16 @@ impl Packs {
         Ok(file)
     }
     /// Every pack, whole and checked. What an earlier attempt left is used.
-    fn fill(&self, feed: &Feed, m: &Manifest, progress: &mut Progress) -> Result<()> {
+    /// Those the player has already are copied, and only the rest is fetched.
+    fn fill(
+        &self,
+        feed: &Feed,
+        own: Option<&Own>,
+        m: &Manifest,
+        progress: &mut Progress,
+    ) -> Result<()> {
+        let copy = self.0.join("own.pack");
+        remove_if_present(&copy)?;
         let mut here = Vec::new();
         for p in &m.parts {
             heed()?;
@@ -758,6 +772,21 @@ impl Packs {
             here.push(length(&file));
         }
         let total = m.parts.iter().map(|p| p.size).sum();
+        if let Some(own) = own {
+            progress.carry_on("copy", &m.version, here.iter().sum(), total);
+            for (i, p) in m.parts.iter().enumerate() {
+                let others = here.iter().sum::<u64>() - here[i];
+                if here[i] < p.size
+                    && own.copy(p, &copy, &mut |n| {
+                        progress.reach(others + n);
+                        heed()
+                    })?
+                {
+                    fs::rename(&copy, self.path(p)?)?;
+                    here[i] = p.size;
+                }
+            }
+        }
         progress.carry_on("download", &m.version, here.iter().sum(), total);
         for (i, p) in m.parts.iter().enumerate() {
             if here[i] < p.size {
@@ -774,7 +803,7 @@ impl Packs {
     }
 }
 enum Feed {
-    Folder(PathBuf),
+    Folder(Own),
     Assets(serde_json::Value),
 }
 impl Feed {
@@ -859,21 +888,19 @@ impl Feed {
     }
     fn get(&self, name: &str, to: &Path, max: u64) -> Result<()> {
         require(safe_path(name) && !name.contains('/'), "bad asset")?;
-        if let Self::Folder(root) = self {
-            let file = checked(root, name)?;
-            require(fs::metadata(&file)?.len() <= max, "oversized asset")?;
-            fs::copy(file, to)?;
-            return Ok(());
-        }
         network(to, self.address(name)?, max)
     }
     fn fetch(&self, dir: &Path) -> Result<Manifest> {
-        self.get(
-            &format!("{}.json", target()?),
-            &dir.join("release.json"),
-            16 << 20,
-        )?;
-        self.get(&format!("{}.sig", target()?), &dir.join("release.sig"), 64)?;
+        if let Self::Folder(own) = self {
+            own.list(dir)?;
+        } else {
+            self.get(
+                &format!("{}.json", target()?),
+                &dir.join("release.json"),
+                16 << 20,
+            )?;
+            self.get(&format!("{}.sig", target()?), &dir.join("release.sig"), 64)?;
+        }
         let m = manifest(dir)?;
         if let Self::Assets(json) = self {
             require(
@@ -906,8 +933,12 @@ fn expand(
             packs.path(p)?
         } else {
             let copy = dir.join(format!(".part-{i}"));
-            feed.get(&p.name, &copy, p.size)?;
-            require(whole(&copy, p), "a part does not match the release")?;
+            let Feed::Folder(own) = feed else {
+                return Err("a download has its packs".into());
+            };
+            if !own.copy(p, &copy, &mut |_| Ok(()))? {
+                return Err(format!("{} is missing, or is not whole", p.name).into());
+            }
             copy
         };
         let mut src = File::open(&file)?;
@@ -1196,14 +1227,14 @@ fn place(dest: &Path) -> Result<PathBuf> {
 fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
     let root = place(&dest)?;
     let work = Pending::create(root.parent().ok_or("folder")?)?;
-    let feed = Feed::Folder(source.canonicalize()?);
+    let feed = Feed::Folder(Own::scan(&source)?);
     let dir = Pending::create(&work.0)?;
     let m = feed.fetch(&dir.0)?;
     expand(&feed, None, false, &dir.0, &m, &mut Progress::quiet())?;
     let Feed::Folder(source) = feed else {
         return Err("a folder was asked for".into());
     };
-    settle(&root, work, dir, &m, Some(source))?;
+    settle(&root, work, dir, &m, Some(source.root))?;
     fetch::done_with(&root);
     println!("Installed {} to {}", m.version, root.display());
     Ok(0)
@@ -1300,7 +1331,7 @@ fn restore(root: &Path, state: &mut State) -> Result<()> {
 }
 fn run() -> Result<u8> {
     let mut args = env::args_os().skip(1);
-    let action=args.next().ok_or("install SOURCE DEST | latest | fetch DEST | forget DEST | vouch ROOT | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove | held | cancel")?;
+    let action=args.next().ok_or("install SOURCE DEST | latest | survey FOLDER | fetch DEST [--from FOLDER] | forget DEST | vouch ROOT | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove | held | cancel")?;
     let op = action.to_str().ok_or("command")?;
     if op == "--release-info" {
         // Only public key IDs are reported, never keys or credentials.
@@ -1341,7 +1372,7 @@ fn run() -> Result<u8> {
     let mut by_itself = false;
     if matches!(
         op,
-        "check" | "apply" | "verify" | "repair" | "held" | "cancel" | "fetch" | "latest"
+        "check" | "apply" | "verify" | "repair" | "held" | "cancel" | "fetch" | "latest" | "survey"
     ) {
         let (mut attended, mut words) = (false, None);
         args.retain(|a| {
@@ -1362,8 +1393,8 @@ fn run() -> Result<u8> {
         }
     }
     let mut args = args.into_iter();
-    if matches!(op, "latest" | "fetch" | "forget" | "vouch") {
-        return fetch::run(op, args.next().map(PathBuf::from), &mut progress);
+    if matches!(op, "latest" | "survey" | "fetch" | "forget" | "vouch") {
+        return fetch::run(op, &args.collect::<Vec<_>>(), &mut progress);
     }
     if op == "install" {
         return install(
@@ -1528,13 +1559,13 @@ fn run() -> Result<u8> {
     let mut work = Pending::create(root)?;
     let dir = &work.0;
     let feed = match (op, args.next()) {
-        ("repair", Some(src)) => Feed::Folder(PathBuf::from(src).canonicalize()?),
-        ("repair", None) if offline => Feed::Folder(
+        ("repair", Some(src)) => Feed::Folder(Own::scan(Path::new(&src))?),
+        ("repair", None) if offline => Feed::Folder(Own::scan(
             journal
                 .repair_source
-                .clone()
+                .as_deref()
                 .ok_or("supply a local package")?,
-        ),
+        )?),
         _ => match (Feed::discover(dir), Kept::held(root)) {
             // Offline, a held download is still there to be shown.
             (Err(_), Some(kept)) if by_itself => return Ok(kept.report(&mut progress)),
@@ -1586,7 +1617,7 @@ fn run() -> Result<u8> {
             };
             // Without a place beside the installation there is nothing to keep.
             let _ = kept.write(root);
-            match packs.fill(&feed, &m, &mut progress) {
+            match packs.fill(&feed, None, &m, &mut progress) {
                 Err(e) if e.is::<Asked>() => {
                     if ASKED.load(Relaxed) == CANCEL_IT {
                         kept = Packs::cancel(root, kept);
@@ -1626,8 +1657,8 @@ fn run() -> Result<u8> {
         Packs::discard(root, None);
         return ready(&m, &digest);
     }
-    if let Feed::Folder(src) = feed {
-        journal.repair_source = Some(src);
+    if let Feed::Folder(own) = feed {
+        journal.repair_source = Some(own.root);
     }
     state.active = name;
     state.pending = true;
@@ -1778,7 +1809,11 @@ mod tests {
         assert_eq!(found["tag_name"], tag);
     }
 
-    fn package(version: &str, contents: &[(&str, &[u8])], part: usize) -> (Manifest, Vec<u8>) {
+    pub(crate) fn package(
+        version: &str,
+        contents: &[(&str, &[u8])],
+        part: usize,
+    ) -> (Manifest, Vec<u8>) {
         let mut m = signed(version, 5, 'a');
         let mut files = vec![("version.txt", version.as_bytes())];
         files.extend_from_slice(contents);
@@ -1795,7 +1830,7 @@ mod tests {
             .chunks(part)
             .enumerate()
             .map(|(i, b)| Part {
-                name: format!("test-{i:04}.pack"),
+                name: format!("{}-{i:04}.pack", target().unwrap()),
                 size: b.len() as u64,
                 sha256: hash(b),
             })
@@ -1860,7 +1895,15 @@ mod tests {
             fs::write(source.join(&p.name), b).unwrap();
         }
         let mut progress = Progress::quiet();
-        expand(&Feed::Folder(source), None, false, &dest, &m, &mut progress).unwrap();
+        expand(
+            &Feed::Folder(Own::scan(&source).unwrap()),
+            None,
+            false,
+            &dest,
+            &m,
+            &mut progress,
+        )
+        .unwrap();
         assert_eq!((progress.stage, &*progress.version), ("unpack", "1.0.2"));
         assert_eq!((progress.done, progress.total), (1205, 1205));
         verify(&dest, &m, &mut progress).unwrap();

@@ -9,6 +9,7 @@ a full drive and without curl need user namespaces and are named when skipped.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -273,6 +274,159 @@ def a_repair_from_the_feed(t):
         t.run(helper, 'repair', '--words', code=1, says='Update it from the launcher')
 
 
+def mine(t, name='My files'):
+    """The package as a player downloads it, in a folder of his own."""
+    there = t.dir / name
+    there.mkdir(exist_ok=True)
+    for f in t.args.package.glob(TARGET + '*'):
+        shutil.copy(f, there)
+    return there
+
+
+def picture(folder):
+    return {p: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+            for p in folder.rglob('*') if p.is_file()}
+
+
+def survey(t, folder, state, *more):
+    """The lines a setup reads, and the words it shows."""
+    said = t.run(t.args.updater, 'survey', folder, *more)
+    lines = said.splitlines()
+    first, = (x.split() for x in lines if x.startswith('FILES '))
+    latest = [x.split() for x in lines if x.startswith('LATEST ')]
+    assert first[1] == state, said
+    return first, latest[0] if latest else None, '\n'.join(x[4:] for x in lines if x.startswith('SAY '))
+
+
+@case
+def own_files_complete_need_no_network(t):
+    own = mine(t)
+    t.env['OPENMERCS_FIXTURE'] = 'http://127.0.0.1:9'
+    before = picture(own)
+    first, latest, words = survey(t, own, 'complete')
+    assert first[2:] == [t.args.version, str(t.args.size), t.args.age] and latest is None and 'no network' in words
+    t.run(t.args.updater, 'install', own, t.root)
+    t.installed()
+    assert picture(own) == before
+
+
+@case
+def own_files_a_folder_down_and_under_a_browsers_names(t):
+    own = mine(t)
+    packs = sorted(own.glob('*.pack'))
+    packs[0].rename(own / packs[0].name.replace('.pack', ' (1).pack'))
+    (own / (TARGET + '.json')).rename(own / (TARGET + ' (2).json'))
+    # Two names crossed: what is in a pack decides, not what it is called.
+    packs[1].rename(own / 'x')
+    packs[2].rename(packs[1])
+    (own / 'x').rename(packs[2])
+    t.env['OPENMERCS_FIXTURE'] = 'http://127.0.0.1:9'
+    before = picture(own)
+    survey(t, own.parent, 'complete')
+    t.run(t.args.updater, 'install', own.parent, t.root)
+    t.installed()
+    assert picture(own) == before
+
+
+@case
+def own_files_in_part_bring_only_the_rest(t):
+    own = mine(t)
+    packs = sorted(own.glob('*.pack'))
+    packs[0].unlink()
+    data = bytearray(packs[1].read_bytes())
+    data[-1] ^= 1
+    packs[1].write_bytes(data)
+    packs[2].write_bytes(packs[2].read_bytes()[:-1])
+    before = picture(own)
+    _, latest, words = survey(t, own, 'part')
+    lost = sum(p['size'] for p in t.args.parts[:3])
+    assert latest[1:3] == [t.args.version, str(t.args.size)] and latest[4] == str(t.args.size - lost), latest
+    missing, spoiled = words.split('MISSING')[1].split('NOT WHOLE')
+    assert packs[0].name in missing and packs[1].name in spoiled and packs[2].name in spoiled, words
+    assert packs[3].name not in words and 'only the rest' in words
+    t.server.asked.clear()
+    t.fetch('--from', own, '--words', says=['Copying your files of', 'Downloading'])
+    assert sorted(x for x in t.server.asked if x.endswith('.pack')) == [p.name for p in packs[:3]], t.server.asked
+    t.installed()
+    assert picture(own) == before
+    # Without a list of its own the latest release's says what they are.
+    (own / (TARGET + '.sig')).unlink()
+    first, latest, words = survey(t, own, 'part')
+    assert first[2] == '-' and int(latest[4]) == t.args.size - lost and 'signature' in words
+    # Offline the words still say what is missing, and where to get it.
+    shutil.copy(t.args.package / (TARGET + '.sig'), own)
+    t.env['OPENMERCS_FIXTURE'] = 'http://127.0.0.1:9'
+    _, latest, words = survey(t, own, 'part')
+    assert latest is None and 'on the internet' in words and packs[0].name in words and '/releases' in words
+
+
+@case
+def own_files_are_not_believed(t):
+    """Right names and sizes, a list signed by someone else, and a pack that
+    changes after it was looked at."""
+    own = mine(t)
+    packs = sorted(own.glob('*.pack'))
+    for p in packs:
+        p.write_bytes(bytes(p.stat().st_size))
+    listed = (own / (TARGET + '.json')).read_text()
+    (own / (TARGET + '.json')).write_text(listed.replace(t.args.parts[0]['sha256'], hashlib.sha256(
+        packs[0].read_bytes()).hexdigest()))
+    _, latest, words = survey(t, own, 'part')
+    assert latest[4] == '0' and 'None of these packs belongs to it' in words
+    t.run(t.args.updater, 'install', own, t.root, code=1)
+    t.nothing()
+    t.server.asked.clear()
+    t.fetch('--from', own)
+    assert len({x for x in t.server.asked if x.endswith('.pack')}) == len(packs)
+    t.installed()
+
+
+@case
+def own_files_of_another_release(t):
+    if not t.args.old:
+        raise Skip('no --old package')
+    own = t.dir / 'Older'
+    shutil.copytree(t.args.old, own)
+    first, latest, words = survey(t, own, 'complete')
+    assert first[4] == 'older' and 'older than this setup' in words and latest is None
+    # Both releases in one folder, as a second download leaves them.
+    for f in t.args.package.glob(TARGET + '*'):
+        shutil.copy(f, own / (f.stem + ' (1)' + f.suffix))
+    first, _, _ = survey(t, own, 'complete')
+    assert first[2] == t.args.version, 'the newest complete one'
+    for f in own.glob('* (1).pack'):
+        f.unlink()
+    sorted(own.glob('*.pack'))[0].unlink()
+    for f in own.glob('* (1).*'):
+        f.unlink()
+    first, latest, words = survey(t, own, 'part')
+    assert first[2] != t.args.version and latest[4] == '0' and 'The latest release is OpenMercs ' + t.args.version in words
+    # An older package installs without a network, as it always did.
+    shutil.copy(sorted(t.args.old.glob('*.pack'))[0], own)
+    t.run(t.args.updater, 'install', own, t.root)
+    # Nothing at all.
+    empty = t.dir / 'Nothing'
+    empty.mkdir()
+    _, latest, words = survey(t, empty, 'none')
+    assert latest and 'There are no files' in words
+
+
+@case
+def a_copy_of_own_files_can_be_stopped(t):
+    own = mine(t)
+    sorted(own.glob('*.pack'))[-1].unlink()
+    before = picture(own)
+    p = t.start(t.args.updater, 'fetch', t.root, '--from', own, '--progress', '--attended', stdin=subprocess.PIPE)
+    t.some(p, 1)
+    p.stdin.write(b'cancel\n')
+    p.stdin.flush()
+    code = p.wait(30)
+    # On a fast drive the copies may be done before the word is heard.
+    assert code in (0, 11) and not t.kept.exists() and picture(own) == before
+    if code == 11:
+        t.nothing()
+
+
 def alone(t):
     """The setup by itself in a downloads folder."""
     there = t.dir / 'Downloads'
@@ -321,7 +475,7 @@ def setup_alone_asks_or_is_told(t):
     setup = alone(t)
     t.run('bash', setup, '--dest', t.root, code=1, says='with --download')
     code, said = terminal(t, [setup, '--dest', t.root], b'n\n')
-    assert code == 0 and 'Nothing was changed' in said and 'to download' in said and 'free' in said, said
+    assert code == 0 and 'Nothing was changed' in said and 'to download' in said and 'free' in said and '--package' in said, said
     assert not any(t.parent.iterdir())
     code, said = terminal(t, [setup, '--dest', t.root], b'\n')
     assert code == 0 and 'Downloading OpenMercs' in said and 'Verified' in said, said
@@ -356,7 +510,7 @@ def setup_stopped_carries_on_or_is_forgotten(t):
     code, said = terminal(t, [setup, '--download', '--dest', t.root], stop_at=t.args.size // 4)
     assert code == 1
     t.server.fault = ''
-    t.run('bash', setup, '--download', '--dest', t.root, says=['of it already here', 'Verified'])
+    t.run('bash', setup, '--download', '--dest', t.root, says=['already here from an earlier start', 'Verified'])
     t.installed()
 
 
@@ -371,11 +525,36 @@ def setup_with_a_package_uses_no_network(t):
     packs[1].write_bytes(whole[:-1])
     packs[2].rename(t.dir / 'away')
     t.run('bash', setup, '--dest', t.root, code=1,
-          says=[packs[1].name + ' (not complete', packs[2].name, '--download'])
+          says=['MISSING\n' + packs[2].name, 'NOT WHOLE, OR OF ANOTHER RELEASE\n' + packs[1].name, 'on the internet'])
     packs[1].write_bytes(whole)
     (t.dir / 'away').rename(packs[2])
     t.run('bash', setup, '--dest', t.root, says=['Verifying the signed package', 'Verified'])
     t.installed()
+
+
+@linux
+def setup_with_a_players_own_files(t):
+    setup = alone(t)
+    own = mine(t)
+    packs = sorted(own.glob('*.pack'))
+    held = packs[1].read_bytes()
+    packs[1].unlink()
+    before = picture(own)
+    t.run('bash', setup, '--dest', t.root, '--package', own, code=1, says=[packs[1].name, 'with --download'])
+    t.nothing()
+    code, said = terminal(t, [setup, '--dest', t.root, '--package', own], b'n\n')
+    assert code == 0 and 'Download the rest and install it' in said and 'copied from your files' in said, said
+    t.server.asked.clear()
+    t.run('bash', setup, '--dest', t.root, '--package', own, '--download', says=['Copying your files of', 'Verified'])
+    assert [x for x in t.server.asked if x.endswith('.pack')] == [packs[1].name], t.server.asked
+    t.installed()
+    assert picture(own) == before
+    # All of it, one folder up, without a network and without --download.
+    packs[1].write_bytes(held)
+    t.env['OPENMERCS_FIXTURE'] = 'http://127.0.0.1:9'
+    second = t.parent / 'Second'
+    t.run('bash', setup, '--dest', second, '--package', t.dir, '--no-menu', says=['every one is whole', 'Verified'])
+    t.run('bash', setup, '--dest', t.parent / 'Third', '--package', t.dir / 'nowhere', code=1, says='there is no folder')
 
 
 @linux
@@ -421,7 +600,11 @@ def main():
             setattr(args, name, getattr(args, name).resolve())
     args.scratch.mkdir(parents=True)
     meta = json.loads((args.package / (TARGET + '.json')).read_bytes())
+    args.parts = meta['parts']
     args.version, args.size = meta['version'], sum(x['size'] for x in meta['parts'])
+    own = json.loads(subprocess.check_output([args.updater, '--release-info']))['version']
+    numbers = [tuple(map(int, v.split('-')[0].split('.'))) for v in (args.version, own)]
+    args.age = 'same' if args.version == own else 'older' if numbers[0] < numbers[1] else 'newer'
 
     def one(run):
         try:

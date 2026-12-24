@@ -66,7 +66,9 @@ On Windows and Linux you need one file from the [releases page](https://github.c
 
 **If the download stops.** A download that breaks off carries on where it stopped, also after a restart: start the setup again and choose the same folder. On Windows, **CANCEL** asks whether to keep what has arrived or delete it. On Linux, press Ctrl-C to stop; what has arrived is kept. It waits beside the installation folder, in `.OpenMercs-download`, and goes away when the installation is done. To get rid of it without installing, press **DELETE DOWNLOAD** in the Windows setup, run the Linux setup with `--forget`, or delete that folder.
 
-**Without a network.** Download every file listed for your system on another computer, put them in one folder with the setup and keep their names. The setup then installs from them and uses no network. If some are missing it names them, and offers to download the latest release instead.
+**If you have the files already.** On Windows, press **I HAVE THE FILES** on the first page and choose their folder. On Linux, add `--package` and the folder. The folder above it will do too, and so will the names a browser gives a second download, such as `windows-x64-0003 (1).pack`. The setup checks what is in every file. If they are all there it installs from them and uses no network. If some are missing or damaged it names them, copies the ones that are whole and downloads only the rest. Your own files stay as they are; you can delete them afterwards.
+
+**Without a network.** Download every file listed for your system on another computer and bring them over with the setup. Put them beside it, or choose their folder as above.
 
 **The first run.** The launcher opens and asks for the original game.
 

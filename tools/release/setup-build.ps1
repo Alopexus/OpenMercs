@@ -96,19 +96,15 @@ if($TestPolicy){
     }
     # The files beside a setup: none, some, all of them, one cut and one
     # changed. Two packs of a made-up release.
-    $missing=$type.GetMethod('Missing',[Reflection.BindingFlags]'Static,NonPublic')
+    $complete=$type.GetMethod('Complete',[Reflection.BindingFlags]'Static,NonPublic')
     $damaged=$type.GetMethod('Damaged',[Reflection.BindingFlags]'Static,NonPublic')
     $beside=[IO.Directory]::CreateDirectory("$dir-package").FullName
-    function Assert-SetupFiles($Method,[string[]]$Says,[string[]]$Not){
-        $said=[string]$Method.Invoke($null,@([string]$beside))
-        if(!$Says -and $said){throw "Expected nothing, got: $said"}
-        foreach($word in $Says){if(!$said.Contains($word)){throw "Expected '$word', got: $said"}}
-        foreach($word in $Not){if($said.Contains($word)){throw "Unexpected '$word' in: $said"}}
+    function Assert-Complete([bool]$Expected){
+        if($complete.Invoke($null,@([string]$beside)) -ne $Expected){throw "Expected complete=$Expected in $beside"}
     }
-    $page='https://github.com/Alopexus/OpenMercs/releases'
     [IO.File]::WriteAllText("$beside/mercs-update.exe",'the separate verifier')
     Assert-Alone $true $beside
-    Assert-SetupFiles $missing @('windows-x64.json','windows-x64.sig','every file named windows-x64-','same folder as this setup',$page,$beside)
+    Assert-Complete $false
     $one='windows-x64-0000.pack';$two='windows-x64-0001.pack'
     $rows=foreach($pack in @($one,'first'),@($two,'second')){
         $bytes=[Text.Encoding]::ASCII.GetBytes($pack[1])
@@ -116,20 +112,23 @@ if($TestPolicy){
         '{"name":"'+$pack[0]+'","sha256":"'+$sum+'","size":'+$bytes.Length+'}'
     }
     [IO.File]::WriteAllText("$beside/windows-x64.json",'{"files":[{"path":"a","sha256":"0","size":1}],"parts":['+($rows -join ',')+'],"schema":1}')
-    [IO.File]::WriteAllText("$beside/windows-x64.sig",'signature')
     Assert-Alone $false $beside
-    Assert-SetupFiles $missing @($one,$two,$page) @('NOT COMPLETE','windows-x64.sig','every file')
     [IO.File]::WriteAllText("$beside/$one",'first')
-    Assert-SetupFiles $missing @($two) @($one)
+    Assert-Complete $false
     [IO.File]::WriteAllText("$beside/$two",'sec')
-    Assert-SetupFiles $missing @('NOT COMPLETE',$two) @($one,'MISSING')
+    [IO.File]::WriteAllText("$beside/windows-x64.sig",'signature')
+    Assert-Complete $false
+    # The right size and the wrong bytes: named after the helper has refused.
     [IO.File]::WriteAllText("$beside/$two",'sEcond')
-    Assert-SetupFiles $missing
-    Assert-SetupFiles $damaged @('DAMAGED',$two,$page,'Nothing was installed') @($one)
+    Assert-Complete $true
+    $said=[string]$damaged.Invoke($null,@([string]$beside))
+    foreach($word in 'DAMAGED',$two,'https://github.com/Alopexus/OpenMercs/releases','Nothing was installed'){
+        if(!$said.Contains($word)){throw "Expected '$word', got: $said"}
+    }
+    if($said.Contains($one)){throw "Unexpected '$one' in: $said"}
     [IO.File]::WriteAllText("$beside/$two",'second')
-    Assert-SetupFiles $missing
-    Assert-SetupFiles $damaged
+    if($damaged.Invoke($null,@([string]$beside))){throw 'A whole package was called damaged'}
     [IO.File]::WriteAllText("$beside/windows-x64.json",'half a li')
-    Assert-SetupFiles $missing @('cannot be read','every file named')
-    "11 package checks passed in $beside"
+    Assert-Complete $false
+    "9 package checks passed in $beside"
 }

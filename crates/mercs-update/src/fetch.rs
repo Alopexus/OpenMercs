@@ -7,11 +7,13 @@ use super::{
     State, Stopped, clean, expand, hash, heed, lease, length, manifest, manifest_id, owned_path,
     place, program, read_record, released, remove_if_present, require, settle, slot, vacant,
 };
+use crate::own::{self, Own};
 use semver::Version;
 use std::{
     collections::VecDeque,
     env,
     error::Error,
+    ffi::OsString,
     fs,
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
@@ -22,9 +24,9 @@ use std::{
 /// One setup at a time downloads for a folder. The system lets go of it when
 /// the setup ends, however it ends.
 pub(super) const LOCK: &str = "download.lock";
-const PAGE: &str = "https://github.com/Alopexus/OpenMercs/releases";
+pub(super) const PAGE: &str = "https://github.com/Alopexus/OpenMercs/releases";
 
-pub(super) fn run(op: &str, folder: Option<PathBuf>, progress: &mut Progress) -> Result<u8> {
+pub(super) fn run(op: &str, args: &[OsString], progress: &mut Progress) -> Result<u8> {
     PLAIN.store(true, Relaxed);
     if op == "latest" {
         let work = Pending::create(&env::temp_dir())?;
@@ -38,9 +40,19 @@ pub(super) fn run(op: &str, folder: Option<PathBuf>, progress: &mut Progress) ->
         );
         return Ok(0);
     }
-    let folder = folder.ok_or("missing folder")?;
+    let folder = PathBuf::from(args.first().ok_or("missing folder")?);
+    let more = args.get(1).and_then(|a| a.to_str());
     match op {
-        "fetch" => fetch(&place(&folder)?, progress),
+        "survey" => own::survey(&folder, more == Some("--ask"), progress),
+        "fetch" => {
+            // The packs a player has already are looked for there first.
+            let own = match (more, args.get(2)) {
+                (Some("--from"), Some(own)) => Some(Own::scan(Path::new(own))?),
+                (None, None) => None,
+                _ => return Err("fetch DEST [--from FOLDER]".into()),
+            };
+            fetch(&place(&folder)?, own.as_ref(), progress)
+        }
         "forget" => {
             let root = place(&folder)?;
             let home = Packs::home(&root)?;
@@ -58,7 +70,7 @@ fn only(home: &Path) -> Result<fs::File> {
         .map_err(|_| "Another setup is already downloading for this folder. Let it finish, or close it and try again.".into())
 }
 /// The latest release of the feed, its description verified.
-fn newest(feed: &Feed, dir: &Path) -> Result<Manifest> {
+pub(super) fn newest(feed: &Feed, dir: &Path) -> Result<Manifest> {
     let m = feed.fetch(dir)?;
     released(&m)?;
     // A setup is as old as its release. An older one offered as the latest
@@ -73,7 +85,7 @@ fn newest(feed: &Feed, dir: &Path) -> Result<Manifest> {
     }
     Ok(m)
 }
-fn fetch(root: &Path, progress: &mut Progress) -> Result<u8> {
+fn fetch(root: &Path, own: Option<&Own>, progress: &mut Progress) -> Result<u8> {
     if root.try_exists()? {
         clean(root)?;
         require(
@@ -94,7 +106,7 @@ fn fetch(root: &Path, progress: &mut Progress) -> Result<u8> {
             fs::remove_dir_all(dir)?;
         }
     }
-    let done = bring(root, &home, progress);
+    let done = bring(root, &home, own, progress);
     drop(alone);
     match done {
         Ok(m) => {
@@ -116,14 +128,14 @@ fn fetch(root: &Path, progress: &mut Progress) -> Result<u8> {
         }
     }
 }
-fn bring(root: &Path, home: &Path, progress: &mut Progress) -> Result<Manifest> {
+fn bring(root: &Path, home: &Path, own: Option<&Own>, progress: &mut Progress) -> Result<Manifest> {
     let work = Pending::create(home)?;
     let dir = Pending::create(&work.0)?;
     let feed = Feed::discover(&dir.0)?;
     let m = newest(&feed, &dir.0)?;
     let packs = Packs::open(root, &dir.0, &manifest_id(&dir.0)?)?;
     require(packs.0.starts_with(home), "the download has no folder")?;
-    packs.fill(&feed, &m, progress)?;
+    packs.fill(&feed, own, &m, progress)?;
     heed()?;
     // The packs stay until all of it is installed: a file that a security
     // program holds must not cost the player the download.
@@ -239,6 +251,9 @@ pub(super) fn plain(e: &(dyn Error + 'static)) -> String {
         "offline, no local release fixture" => {
             "This is a test build, and it does not look for releases. Use it with its complete package.".into()
         }
+        own::NO_LIST => format!(
+            "This folder has no list of a release that OpenMercs signed for this system, or not its signature. Download the .json and the .sig from the releases page: {PAGE}"
+        ),
         "choose a new destination" => {
             "This folder is not empty. Choose a new one, or one that OpenMercs was removed from.".into()
         }
@@ -311,6 +326,8 @@ impl Words {
         let percent = p.done * 100 / p.total.max(1);
         let doing = match p.stage {
             "download" => "Downloading",
+            "copy" => "Copying your files of",
+            "look" => "Looking at your files for",
             "unpack" => "Checking and unpacking",
             _ => "Checking",
         };
@@ -335,7 +352,7 @@ impl Words {
     }
 }
 /// Decimal units, as the release page and most connections count.
-fn amount(bytes: u64) -> String {
+pub(super) fn amount(bytes: u64) -> String {
     let n = bytes as f64;
     match bytes {
         0..1_000_000 => format!("{:.0} KB", n / 1e3),
@@ -434,7 +451,7 @@ mod tests {
     #[test]
     fn a_local_build_has_no_feed_but_a_loopback_one() {
         if channel() == "local" && env::var_os("OPENMERCS_FIXTURE").is_none() {
-            let error = run("latest", None, &mut Progress::quiet()).unwrap_err();
+            let error = run("latest", &[], &mut Progress::quiet()).unwrap_err();
             assert!(plain(error.as_ref()).contains("test build"), "{error}");
         }
     }

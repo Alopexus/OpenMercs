@@ -28,7 +28,7 @@ internal sealed partial class Setup : Form {
 #endif
     const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\"+Registration;
     const string InstalledName="OpenMercs-Setup.exe", Bootstrap="mercs-update.exe", Marker=".openmercs-removed";
-    enum Page { Welcome, Notice, Folder, Shortcuts, Progress, Done, Failed, Remove, Repair, Removed, Repaired, Missing, Stopping, Stopped, Installed }
+    enum Page { Welcome, Notice, Folder, Shortcuts, Progress, Done, Failed, Remove, Repair, Removed, Repaired, Files, Stopping, Stopped, Installed }
     Page page, retry;
     bool busy, removing, existing, repair, cancelled;
     // The release comes from GitHub and not from a folder; the helper fetches
@@ -37,6 +37,10 @@ internal sealed partial class Setup : Form {
     string stopped;
     Release latest;
     Process asking, fetching;
+    // The player's own files: what the helper found in their folder, and that
+    // folder again when a download is to take from it what is whole.
+    Found files;
+    string own;
     string package=Here;
     string root=DefaultFolder();
     static string DefaultFolder(){
@@ -197,7 +201,7 @@ internal sealed partial class Setup : Form {
         if(removing||repair)return;
         var g=e.Graphics;
         var steps=new[]{"WELCOME","NOTICE","FOLDER","SHORTCUTS","INSTALLING"};
-        int current=page==Page.Failed?(retry==Page.Folder?2:4):page==Page.Missing?0:page==Page.Stopping||page==Page.Stopped?4:page==Page.Installed?2:(int)page;
+        int current=page==Page.Failed?(retry==Page.Folder?2:4):page==Page.Files?0:page==Page.Stopping||page==Page.Stopped?4:page==Page.Installed?2:(int)page;
         for(int i=0;i<steps.Length;i++){
             int y=336+32*i;
             if(i==current){
@@ -241,9 +245,11 @@ internal sealed partial class Setup : Form {
         Put(bar,next,349,9,143,54,"CONTINUE");
         Put(bar,another,128,11,225,50,"CHOOSE ANOTHER FOLDER");
         another.Click+=(s,e)=>{
-            if(page==Page.Missing){
-                if(Missing(Here)==null)page=Page.Welcome;
-                Render();return;
+            if(another.Text==Mine){ChooseFiles();return;}
+            if(page==Page.Files){
+                if(another.Text==Again)Examine(package);
+                else{own=null;FromGitHub();if(page!=Page.Installed)page=Page.Notice;Render();}
+                return;
             }
             if(page==Page.Stopping){Order("cancel");return;}
             if(page==Page.Repair){ChoosePackage();return;}
@@ -276,7 +282,10 @@ internal sealed partial class Setup : Form {
             root=Here.TrimEnd(Path.DirectorySeparatorChar);
             existing=true;page=modify?Page.Repair:Page.Remove;
         }else if(Alone(Here))FromGitHub();
-        else if(Missing(Here)!=null)page=Page.Missing;
+        else if(!Complete(Here)){
+            page=Page.Files;
+            Shown+=(s,e)=>{if(page==Page.Files&&files==null)Examine(Here);};
+        }
         Render();
     }
     // A setup downloaded by itself. It goes on with a download that is already
@@ -317,7 +326,7 @@ internal sealed partial class Setup : Form {
         case Page.Repair:return "REPAIR OPENMERCS";
         case Page.Removed:return "REMOVED";
         case Page.Repaired:return "REPAIRED";
-        case Page.Missing:return "SOME FILES ARE MISSING";
+        case Page.Files:return files==null?"LOOKING AT YOUR FILES":files.Whole?"YOUR FILES ARE COMPLETE":files.State=="none"?"NO FILES FOUND":"SOME FILES ARE MISSING";
         case Page.Stopping:return "STOP THE DOWNLOAD?";
         case Page.Stopped:return "DOWNLOAD STOPPED";
         case Page.Installed:return "ALREADY INSTALLED";
@@ -331,7 +340,7 @@ internal sealed partial class Setup : Form {
             if(target.Focused)Box(g,new Rectangle(1,75,344,51),Color.Transparent,Bright,7,2);
             Box(g,new Rectangle(5,79,336,43),Raised,Color.FromArgb(62,63,65));
         }
-        if(page==Page.Progress){
+        if(page==Page.Progress||page==Page.Files&&files==null){
             using(var track=new SolidBrush(Color.FromArgb(27,28,30)))
             using(var fill=new SolidBrush(Gold)){
                 g.FillRectangle(track,5,91,439,6);
@@ -375,6 +384,7 @@ internal sealed partial class Setup : Form {
             Copy(58,150,"OpenMercs plays MechWarrior 2: Mercenaries on today's computers. It needs your own copy of the original game, which this setup does not contain. You will be asked where it is the first time OpenMercs starts.");
             if(download)Copy(168,120,Arrived(root)>0?"Part of the download is already here. This setup carries on where it stopped, checks every file and installs OpenMercs."
                 :"This setup downloads the latest release from GitHub, checks every file and installs it. If the download breaks off, it carries on where it stopped.");
+            if(download){another.Text=Mine;another.Width=175;another.Visible=true;}
             break;
         case Page.Notice:
             Copy(49,65,Introduction).Font=Small;
@@ -423,17 +433,39 @@ internal sealed partial class Setup : Form {
         case Page.Failed:
             if(!error.Contains("\n")&&TextRenderer.MeasureText(error,Small).Width<395)Notice(error,false,true);
             else ReadOnlyBox(52,error.Split('\n').Length>4?215:135,error,true).AccessibleName="Setup error";
-            if(download&&!existing||retry==Page.Folder)Copy(204,100,"Your original game and your careers are unchanged.");
+            if(download&&!existing||retry==Page.Folder){
+                Copy(204,46,"Your original game and your careers are unchanged.");
+                if(!repair&&!existing){
+                    Copy(262,46,"If you have downloaded OpenMercs' files yourself, the setup can use those.");
+                    var mine=Put(body,new ActionButton(),0,314,185,50,Mine);
+                    mine.Click+=(s,e)=>ChooseFiles();
+                }
+            }
             else if(!cancelled)Copy(error.Split('\n').Length>4?284:204,100,retry==Page.Done||retry==Page.Installed?"Close the game and launcher before trying again.":"Close the game and launcher before trying again. Your original game and profile are unchanged.");
             back.Text="CLOSE";next.Text="TRY AGAIN";width=130;
             another.Visible=!removing&&!repair&&retry!=Page.Done&&retry!=Page.Folder&&!existing;
             if(download&&Arrived(root)>0){another.Visible=true;another.Text=Delete;another.Width=190;}
             break;
-        case Page.Missing:
-            Copy(49,46,"DOWNLOAD AND INSTALL fetches the whole latest release by itself. Or add the files named here and press CHECK AGAIN.").Font=Small;
-            ReadOnlyBox(100,290,Missing(Here)??"All the files are here now.",true).AccessibleName="Missing files";
-            back.Text="CLOSE";next.Text="DOWNLOAD AND INSTALL";width=225;
-            another.Text="CHECK AGAIN";another.Width=130;another.Visible=true;
+        case Page.Files:
+            if(files==null){
+                Copy(52,34,"Checking what is in them, not only their names.");
+                detail=Copy(106,20,"");detail.Font=Data;detail.ForeColor=Muted;
+                next.Visible=next.Enabled=false;focus=back;
+                part=-1;offset=220;pulse.Start();
+                break;
+            }
+            var folder=Copy(62,40,package.TrimEnd(Path.DirectorySeparatorChar));folder.Font=Data;folder.Width=330;folder.ForeColor=Muted;
+            var change=Put(body,new ActionButton(),345,52,104,54,"CHANGE");
+            change.Click+=(s,e)=>ChooseFiles();
+            ReadOnlyBox(116,280,files.Words,!files.Whole).AccessibleName="What was found";
+            back.Text="CLOSE";
+            if(files.Whole){
+                another.Text="DOWNLOAD THE LATEST";another.Width=205;another.Visible=files.Age!="same";
+            }else if(files.Latest==null){next.Text=Again;width=150;}
+            else{
+                another.Text=Again;another.Width=130;another.Visible=true;
+                next.Text=files.Have>0?"DOWNLOAD THE REST":"DOWNLOAD THE LATEST";width=files.Have>0?210:225;
+            }
             break;
         case Page.Stopping:
             Copy(58,130,"The download goes on until you choose. If you keep what has arrived, you can carry on later: start this setup again and choose the same folder. If you delete it, nothing of it stays on this computer.");
@@ -503,8 +535,10 @@ internal sealed partial class Setup : Form {
     }
     // The packs and the unpacked files are on the drive together at the end.
     void ShowDownload(long here,long free){
-        long needed=latest.Size*2-here+67108864;
-        detail.Text="OpenMercs "+latest.Version+". "+Amount(latest.Size)+" to download"+(here>0?", "+Amount(here)+" of it already here":"")
+        // What comes from the player's files is copied, and needs room too.
+        long needed=latest.Size*2-here+67108864,yours=own==null||files==null?0:files.Have;
+        detail.Text="OpenMercs "+latest.Version+". "+(yours>0?Amount(latest.Size)+" in all, "+Amount(yours)+" of it copied from your files":Amount(latest.Size)+" to download")
+            +(here>0?", "+Amount(here)+" already here":"")
             +". Installing needs "+Amount(needed)+" free on this drive, which has "+Amount(free)+".";
         next.Enabled=free>=needed;
         if(free<needed)status.Text="Not enough room on this drive. Make room, or choose a folder on another drive.";
@@ -528,8 +562,8 @@ internal sealed partial class Setup : Form {
                 else ShowDownload(Math.Min(latest.Size,Arrived(root,latest.Id)),drive.AvailableFreeSpace);
                 return;
             }
-            if(Missing(Here)!=null)throw new IOException("Some of the files that belong beside this setup are gone. Start the setup again to see which.");
-            long bytes=new DirectoryInfo(Here).GetFiles("windows-x64-*.pack").Sum(f=>f.Length);
+            if(files==null&&!Complete(package))throw new IOException("Some of the files that belong beside this setup are gone. Start the setup again to see which.");
+            long bytes=files!=null?files.Size:new DirectoryInfo(package).GetFiles("windows-x64-*.pack").Sum(f=>f.Length);
             if(!existing)CheckWritable(Path.GetDirectoryName(root));
             if(Directory.Exists(root))CheckWritable(root);
             ShowSpace(bytes,drive.AvailableFreeSpace);
@@ -584,6 +618,60 @@ internal sealed partial class Setup : Form {
     const string Delete="DELETE DOWNLOAD";
     // The folder of a download under way, for a setup started again.
     static string Begun{get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),Registration+"-download.txt");}}
+    const string Mine="I HAVE THE FILES", Again="CHECK AGAIN";
+    // What the helper says of a folder: a complete release, part of one or
+    // nothing, and how much of the latest release is there.
+    sealed class Found {
+        public string State,Version,Age,Words; public long Size,Have; public Release Latest;
+        public bool Whole{get{return State=="complete";}}
+    }
+    static Found Read(System.Collections.Generic.List<string> lines){
+        var found=new Found();
+        foreach(var line in lines){
+            var words=line.Split(' ');
+            if(words[0]=="FILES"&&words.Length==5){found.State=words[1];found.Version=words[2];found.Size=Whole(words[3]);found.Age=words[4];}
+            if(words[0]=="LATEST"&&words.Length==5){found.Latest=new Release{Version=words[1],Size=Whole(words[2]),Id=words[3]};found.Have=Whole(words[4]);}
+        }
+        if(found.State==null)throw new IOException("The folder could not be looked at.");
+        found.Words=String.Join("\n",lines.Where(l=>l.StartsWith("SAY ")).Select(l=>l.Substring(4)));
+        return found;
+    }
+    // A drive's own folder keeps its meaning: "E:" alone would be another.
+    static string Source(string dir){return Quote(Path.Combine(dir,"."));}
+    Found Survey(string dir,Action<string> heard){
+        var lines=new System.Collections.Generic.List<string>();
+        bool done=Follow(Carried(),"survey "+Source(dir)+" --progress --attended",p=>asking=p,line=>{if(line.StartsWith(Report))heard(line);else lines.Add(line);});
+        asking=null;
+        return done?Read(lines):null;
+    }
+    void ChooseFiles(){
+        if(busy||asking!=null)return;
+        using(var dialog=new FolderBrowserDialog{Description="Choose the folder with the OpenMercs files you have downloaded."}){
+            if(dialog.ShowDialog(this)==DialogResult.OK)Examine(dialog.SelectedPath);
+        }
+    }
+    async void Examine(string dir){
+        if(asking!=null)return;
+        files=null;own=null;package=dir;download=false;page=Page.Files;Render();
+        try{
+            var found=await Task.Run(()=>Survey(dir,line=>{
+                try{BeginInvoke(new Action(()=>{
+                    if(page!=Page.Files||files!=null||IsDisposed)return;
+                    long total=Whole(Field(line,"total"));
+                    pulse.Stop();part=total>0?(double)Whole(Field(line,"done"))/total:0;
+                    detail.Text=(int)(part*100)+"%  ·  "+Said(line);
+                    body.Invalidate(new Rectangle(5,91,439,6));
+                }));}catch(InvalidOperationException){}
+            }));
+            if(IsDisposed||found==null)return;
+            files=found;latest=found.Latest;Render();
+        }catch(Exception e){
+            asking=null;
+            if(IsDisposed)return;
+            files=new Found{State="part",Words=Said(e)};Render();
+        }
+    }
+    static string Said(string report){return System.Text.RegularExpressions.Regex.Match(report,"\"words\":\"([^\"]*)\"").Groups[1].Value;}
     sealed class Release { public string Version,Id; public long Size; }
     static Release Latest(string answer){
         var words=answer.Trim().Split(' ');
@@ -627,12 +715,12 @@ internal sealed partial class Setup : Form {
     void Heard(string line){
         if(!line.StartsWith(Report))return;
         try{BeginInvoke(new Action(()=>Show(Field(line,"stage"),Field(line,"version"),Whole(Field(line,"done")),Whole(Field(line,"total")),
-            System.Text.RegularExpressions.Regex.Match(line,"\"words\":\"([^\"]*)\"").Groups[1].Value)));}
+            Said(line))));}
         catch(InvalidOperationException){}
     }
     void Show(string stage,string version,long done,long total,string words){
         if(!busy)return;
-        if(stage!="download"&&stoppable){
+        if(stage=="unpack"&&stoppable){
             // From here on it is short, and it runs to its end.
             stoppable=false;
             if(page==Page.Stopping){page=Page.Progress;Render();}
@@ -640,7 +728,7 @@ internal sealed partial class Setup : Form {
         }
         if(page!=Page.Progress||stopped!=null&&stoppable)return;
         pulse.Stop();part=total>0?(double)done/total:0;
-        doing.Text=(stage=="download"?"Downloading OpenMercs ":"Checking and unpacking OpenMercs ")+version+".";
+        doing.Text=(stage=="download"?"Downloading OpenMercs ":stage=="copy"?"Copying from your files: OpenMercs ":"Checking and unpacking OpenMercs ")+version+".";
         int cut=words.IndexOf("  ·  ");
         detail.Text=(int)(part*100)+"%  ·  "+(cut<0?words:words.Substring(0,cut));
         pace.Text=cut<0?"":words.Substring(cut+5);
@@ -687,10 +775,8 @@ internal sealed partial class Setup : Form {
         return !new DirectoryInfo(dir).EnumerateFileSystemInfos("windows-x64*").Any(f=>f.Name.EndsWith(".pack",StringComparison.OrdinalIgnoreCase)
             ||f.Name.EndsWith(".json",StringComparison.OrdinalIgnoreCase)||f.Name.EndsWith(".sig",StringComparison.OrdinalIgnoreCase));
     }
-    // What the release has for Windows beside this setup, by the list in the
-    // package itself, and what of it is not in a folder. Without the list the
-    // kinds of file are named, never a number, which changes from version to
-    // version.
+    // Whether a folder holds the whole package, by the names and sizes in its
+    // own list: a glance. The helper looks closer when this says no.
     const string ReleasePage="https://github.com/Alopexus/OpenMercs/releases";
     sealed class Part { public string Name,Sum; public long Size; }
     static Part[] Parts(string dir){
@@ -705,19 +791,10 @@ internal sealed partial class Setup : Form {
         return System.Text.RegularExpressions.Regex.Match(row,"\""+name+"\"\\s*:\\s*\"?([A-Za-z0-9._-]+)").Groups[1].Value;
     }
     static long Whole(string digits){long n;return long.TryParse(digits,out n)?n:-1;}
-    static string Missing(string dir){
+    static bool Complete(string dir){
         var parts=Parts(dir);
-        var gone=new[]{"windows-x64.json","windows-x64.sig"}.Where(f=>!Plain(Path.Combine(dir,f)))
-            .Concat(parts.Where(p=>!Plain(Path.Combine(dir,p.Name))).Select(p=>p.Name)).ToList();
-        if(parts.Length==0&&!gone.Contains("windows-x64.json"))gone.Add("windows-x64.json (this one cannot be read)");
-        if(parts.Length==0)gone.Add("every file named windows-x64- and a number, ending in .pack");
-        var cut=parts.Where(p=>Plain(Path.Combine(dir,p.Name))&&new FileInfo(Path.Combine(dir,p.Name)).Length!=p.Size).Select(p=>p.Name).ToList();
-        if(gone.Count==0&&cut.Count==0)return null;
-        return "The setup needs the other Windows files of the same version beside it.\n"
-            +(gone.Count==0?"":"\nMISSING\n"+String.Join("\n",gone)+"\n")
-            +(cut.Count==0?"":"\nNOT COMPLETE, OR OF ANOTHER VERSION\n"+String.Join("\n",cut)+"\n")
-            +"\nDownload them from the release page, put them in the same folder as this setup, and keep their names:\n"+ReleasePage
-            +"\n\nThe folder looked in:\n"+dir;
+        return parts.Length>0&&Plain(Path.Combine(dir,"windows-x64.sig"))
+            &&parts.All(p=>Plain(Path.Combine(dir,p.Name))&&new FileInfo(Path.Combine(dir,p.Name)).Length==p.Size);
     }
     // The packs whose bytes are not the release's, looked for only once the
     // helper has refused the package: it says that one is wrong, not which.
@@ -827,8 +904,11 @@ internal sealed partial class Setup : Form {
         using(var key=Registry.CurrentUser.OpenSubKey(Key))CheckKey(key);
         if(removing)return;
         if(existing!=CheckDestination(root))throw new IOException("The destination changed. Restart setup.");
-        var missing=download?null:Missing(package);
-        if(missing!=null)throw new IOException(missing);
+        // Names and sizes at a glance, and what is in them when that fails.
+        if(!download&&files==null&&!Complete(package)){
+            var found=Survey(package,line=>{});
+            if(found==null||!found.Whole)throw new IOException(found==null?"The folder could not be looked at.":found.Words);
+        }
         var installed=Path.Combine(root,InstalledName);
         // In a removed folder the old setup and bootstrap guard nothing; ClearLeftovers replaces them.
         bool left=!existing&&Leftover(root);
@@ -897,13 +977,22 @@ internal sealed partial class Setup : Form {
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
             package=dialog.SelectedPath;
         }
-        retry=page;download=false;
+        retry=page;download=false;files=null;
         await Execute();
     }
     async void Advance(){
         if(page==Page.Stopping){page=Page.Progress;Render();return;}
         if(busy||!next.Enabled)return;
-        if(page==Page.Missing){FromGitHub();Render();return;}
+        if(page==Page.Files){
+            if(next.Text==Again){Examine(package);return;}
+            if(!files.Whole){
+                bool take=files.Have>0;
+                FromGitHub();
+                own=take?package:null;
+            }
+            if(page!=Page.Installed)page=Page.Notice;
+            Render();return;
+        }
         if(page==Page.Failed){
             page=retry;
             if(page==Page.Repair||page==Page.Folder){Render();return;}
@@ -931,7 +1020,7 @@ internal sealed partial class Setup : Form {
     async Task<bool> Restore(){
         if(!download){
             BeginWrite("Verifying and restoring the signed package…");
-            await Task.Run(()=>RunWithPackage(root,"repair "+Quote(package),package));
+            await Task.Run(()=>RunWithPackage(root,"repair "+Source(package),package));
             return true;
         }
         detail.Text="Asking GitHub for the latest release…";
@@ -963,18 +1052,18 @@ internal sealed partial class Setup : Form {
                         try{await Task.Run(()=>RunHelper(root,"verify"));}
                         catch(IOException e){
                             if(cancelled)throw new OperationCanceledException("Verification cancelled.");
-                            if(MessageBox.Show(this,e.Message+(download?"\n\nDownload this version again and repair it?":"\n\nRepair using the signed package beside this setup?"),Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)throw;
+                            if(MessageBox.Show(this,e.Message+(download?"\n\nDownload this version again and repair it?":"\n\nRepair using the signed package?"),Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)throw;
                             restore=true;
                         }
                         if(restore&&!await Restore()){page=Page.Stopped;Render();return;}
                     }else if(download){
                         if(cancelled)throw new OperationCanceledException("Cancelled before making changes.");
                         await Task.Run(()=>{ClearLeftovers();File.WriteAllText(Begun,root);});
-                        if(!await Fetch(Carried(),"fetch "+Quote(root))){page=Page.Stopped;Render();return;}
+                        if(!await Fetch(Carried(),"fetch "+Quote(root)+(own==null?"":" --from "+Source(own)))){page=Page.Stopped;Render();return;}
                         Forget();existing=true;
                     }else{
                         BeginWrite("Verifying and installing the signed package…");
-                        await Task.Run(()=>{ClearLeftovers();RunWithPackage(Carried(),"install "+Quote(Here)+" "+Quote(root),Here);});
+                        await Task.Run(()=>{ClearLeftovers();RunWithPackage(Carried(),"install "+Source(package)+" "+Quote(root),package);});
                         existing=true;
                     }
                     BeginWrite(removing?"Removing shortcuts…":"Finishing setup…");

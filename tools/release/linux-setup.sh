@@ -9,11 +9,13 @@
 #   bash OpenMercs-Setup-linux-x64.sh --no-menu    add no application menu entry
 #   bash OpenMercs-Setup-linux-x64.sh --repair     restore the installed version (--download: from GitHub)
 #   bash OpenMercs-Setup-linux-x64.sh --remove     remove the program; careers and settings stay
-#   ... --package DIR                              the signed package is in DIR, not beside this script
+#   ... --package DIR                              the files you have downloaded are in DIR: all of them, and no
+#                                                  network is used; some, and only the rest is downloaded
 #
 # This file alone is enough: it asks before it downloads the latest release
 # from GitHub. With the signed package beside it (linux-x64.json, linux-x64.sig
-# and every linux-x64-NNNN.pack) it installs from that and uses no network.
+# and every linux-x64-NNNN.pack) it installs from that and uses no network. With
+# some of it, it downloads the rest. Your own files are copied, never changed.
 # The verifier, mercs-update, does the download, checks the signature and every
 # file, and is the only program that writes the game's files. This script adds
 # a menu entry and its icon, and nothing else.
@@ -60,7 +62,7 @@ while [ $# -gt 0 ]; do
         --repair) action=repair ;;
         --remove) action=remove ;;
         -h | --help)
-            sed -n '2,12p' "$self" | sed 's/^# \{0,1\}//'
+            sed -n '2,13p' "$self" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *) fail "unknown option $1 (--help lists them)" ;;
@@ -71,7 +73,6 @@ done
 [ "$(id -u)" -ne 0 ] || fail "run this as yourself, not as root: it installs for one user"
 case $dest in /*) ;; *) dest=$PWD/$dest ;; esac
 case $package in /*) ;; *) package=$PWD/$package ;; esac
-[ "$from" != github ] || [ "$named" = no ] || fail "choose --download or --package, not both"
 # Where the verifier keeps a download until all of it is installed.
 kept=$(dirname -- "$dest")/.$(basename -- "$dest")-download
 # The menu entry quotes the folder. Keep to names it can carry unescaped.
@@ -153,72 +154,63 @@ bootstrap() {
         fail "the verifier cannot run from ${TMPDIR:-/tmp}: set TMPDIR to a folder that allows programs"
 }
 
-# Nothing of a package is in the folder: the setup was downloaded by itself.
-alone() {
-    local item
-    for item in "$package"/linux-x64.json "$package"/linux-x64.sig "$package"/linux-x64-*.pack; do
-        [ ! -e "$item" ] || return 1
-    done
-}
-# What of the package is not in its folder, by its own list, one a line.
-gaps() {
-    local name size parts
-    for name in linux-x64.json linux-x64.sig; do
-        plain "$package/$name" || say "  $name"
-    done
-    parts=$(grep -aoE '"name": ?"linux-x64-[0-9]{4,6}\.pack"[^{}]*"size": ?[0-9]+' "$package/linux-x64.json" 2>/dev/null |
-        sed -E 's/^"name": ?"([^"]*)".*[^0-9]([0-9]+)$/\1 \2/' || true)
-    if [ -z "$parts" ]; then
-        say "  every file named linux-x64- and a number, ending in .pack"
+# Where the release comes from: the player's own files, when they are all there
+# and whole; else GitHub, asked for with --download or agreed to here, and only
+# for what he does not have. Nobody to ask is a refusal.
+choose() {
+    local found line answer state='' release='' total age='' version='' size=0 id='' have=0 here=0 parent needed free own=''
+    [ "$named" = no ] || [ -d "$package" ] || fail "there is no folder $package"
+    say "Looking for OpenMercs' files in $package"
+    if [ "$from" = github ]; then
+        found=$("$work/mercs-update" survey "$package" --ask) || exit 1
+    else
+        found=$("$work/mercs-update" survey "$package") || exit 1
+    fi
+    while IFS= read -r line; do
+        case $line in
+            'FILES '*) read -r answer state release total age <<<"$line" ;;
+            'LATEST '*) read -r answer version size id have <<<"$line" ;;
+        esac
+    done <<<"$found"
+    [ -n "$state" ] || fail "$package could not be looked at"
+    # A setup downloaded by itself has nothing beside it, and that is no fault.
+    if [ "$state" != none ] || [ "$named" = yes ] || [ -z "$version" ]; then
+        if [ "$from" != github ] || [ "$state" != complete ]; then
+            sed -n 's/^SAY //p' <<<"$found"
+        fi
+    fi
+    if [ "$from" != github ] && [ "$state" = complete ]; then
+        from=package
+        [ "$age" != older ] || say "For the latest release run this again with --download."
         return 0
     fi
-    while read -r name size; do
-        if ! plain "$package/$name"; then
-            say "  $name"
-        elif [ "$(stat -c %s -- "$package/$name")" != "$size" ]; then
-            say "  $name (not complete, or of another version)"
-        fi
-    done <<<"$parts"
-}
-
-# Where the release comes from: the package, when it is whole; else GitHub,
-# asked for with --download or agreed to here. Nobody to ask is a refusal.
-choose() {
-    local missing='' answer latest version size id here parent needed free
-    if [ "$from" != github ]; then
-        missing=$(gaps)
-        if [ -z "$missing" ]; then
-            from=package
-            return 0
-        fi
-        if alone && [ "$named" = no ]; then
-            missing=
-        else
-            say "These files are missing from $package:"
-            say "$missing"
-        fi
-        [ "$named" = no ] || fail "put every file listed for Linux in that folder, or use --download"
-        if [ ! -t 0 ] || [ ! -t 1 ]; then
-            fail "run this again with --download to fetch the latest release, or put every file listed for Linux beside this setup: $page"
-        fi
+    if [ -z "$version" ]; then
+        [ "$from" != github ] || [ "$state" != complete ] || "$work/mercs-update" latest || exit 1
+        fail "nothing was changed"
     fi
-    say "Asking GitHub for the latest release"
-    latest=$("$work/mercs-update" latest) || exit 1
-    read -r answer version size id <<<"$latest"
-    [ "$answer" = LATEST ] || fail "GitHub's answer could not be read. Try again later."
-    here=0
+    if [ "$from" != github ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
+        fail "run this again with --download to fetch the latest release, or with --package and the folder where you have all of its files: $page"
+    fi
     [ ! -d "$kept/$id" ] || here=$(find "$kept/$id" -maxdepth 1 -type f -name '*.pack' -printf '%s\n' | awk '{ n += $1 } END { printf "%d", n }')
     parent=$(dirname -- "$dest")
     while [ ! -d "$parent" ]; do parent=$(dirname -- "$parent"); done
-    # The packs and the unpacked files are on the drive together at the end.
+    # The packs, copies of his among them, and the unpacked files are on the
+    # drive together at the end.
     needed=$((size * 2 - here + 67108864))
     free=$(($(df -Pk -- "$parent" | awk 'NR == 2 { print $4 }') * 1024))
-    say "OpenMercs $version: $(amount "$size") to download$([ "$here" = 0 ] || printf ', %s of it already here' "$(amount "$here")")."
+    if [ "$have" -gt 0 ]; then
+        own=" $(amount "$have") of it is copied from your files."
+        say "OpenMercs $version is $(amount "$size").$own"
+    else
+        say "OpenMercs $version: $(amount "$size") to download."
+    fi
+    [ "$here" = 0 ] || say "$(amount "$here") is already here from an earlier start."
     say "Installing needs $(amount "$needed") free in $parent, which has $(amount "$free")."
     [ "$free" -ge "$needed" ] ||
         fail "not enough room there. Make room, or choose a folder on another drive with --dest. Nothing was downloaded."
     if [ "$from" != github ]; then
-        read -r -p "Download and install it into $dest? [Y/n] " answer || answer=n
+        [ "$have" -gt 0 ] || say "If you have downloaded the files yourself, answer n and run this again with --package and their folder."
+        read -r -p "Download $([ "$have" = 0 ] || printf 'the rest ')and install it into $dest? [Y/n] " answer || answer=n
         case $answer in
             '' | [Yy] | [Yy][Ee][Ss]) ;;
             *)
@@ -325,7 +317,7 @@ case $action in
         fi
         mkdir -p -- "$(dirname -- "$dest")"
         if [ "$from" = github ]; then
-            download "$work/mercs-update" fetch "$dest" --words
+            download "$work/mercs-update" fetch "$dest" --from "$package" --words
         else
             say "Verifying the signed package and installing into $dest"
             "$work/mercs-update" install "$package" "$dest"

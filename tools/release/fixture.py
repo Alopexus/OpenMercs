@@ -7,6 +7,7 @@ def fixture():
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             directory,tag=self.server.release
+            self.server.asked.append(self.path.rsplit("/",1)[-1])
             fault=self.server.fault
             # Only a feed started with --serve is told its faults from outside.
             if self.server.control and self.path.startswith("/fault/"):
@@ -87,6 +88,7 @@ def fixture():
         endpoint.url="http://127.0.0.1:"+str(endpoint.server_port)
         endpoint.fault=""
         endpoint.control=False
+        endpoint.asked=[]
         endpoint.cuts=endpoint.resumed=0
         worker=threading.Thread(target=endpoint.serve_forever,daemon=True)
         worker.start()

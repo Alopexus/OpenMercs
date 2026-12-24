@@ -15,6 +15,8 @@ foreach($name in 'mercs-update.exe','windows-x64.json','windows-x64.sig'){
 Get-ChildItem -LiteralPath $Fixture -Filter 'windows-x64-*.pack' -File | Copy-Item -Destination $scratchDir
 $fixtureCs=Join-Path $PSScriptRoot 'SetupFixture.cs'
 . "$PSScriptRoot/setup-build.ps1" -Out (Join-Path $scratchDir 'Setup.exe') -Verifier (Join-Path $scratchDir 'mercs-update.exe') -FixtureVerifier -TestPolicy -Distribution:$Distribution
+# The policy checks' made-up packs would be found one folder down.
+Get-ChildItem -LiteralPath $scratchDir -Filter '*-package' -Directory | Remove-Item -Recurse
 $test=Join-Path $scratchDir 'SetupFixture.exe'
 & $compiler $defines /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:Microsoft.CSharp.dll "/out:$test" @resources $file $fixtureCs /main:Fixture
 if($LASTEXITCODE){throw 'Fixture compilation failed'}
