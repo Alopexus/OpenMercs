@@ -125,7 +125,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # TestPolicy writes synthetic install state beside the installer.
           $setup = Join-Path $env:RUNNER_TEMP 'OpenMercs-Setup.exe'
-          ./tools/release/setup-build.ps1 -TestPolicy -Out $setup
+          ./tools/release/setup-build.ps1 -TestPolicy -Verifier "$env:RUNNER_TEMP/runtime/mercs-update.exe" -Out $setup
           Copy-Item -LiteralPath $setup -Destination deliver
           Copy-Item -LiteralPath target/release/mercs-update.exe -Destination deliver
       - name: Android signed test APK
@@ -155,7 +155,11 @@ jobs:
       - name: Verify update consent and failure recovery with matching ephemeral trust
         if: matrix.target == 'windows-x64'
         shell: powershell
-        run: '& $env:PYTHON tools/release/pair.py "$env:RUNNER_TEMP"'
+        run: |
+          & $env:PYTHON tools/release/pair.py "$env:RUNNER_TEMP"
+          if($LASTEXITCODE){exit 1}
+          & $env:PYTHON tools/release/download_rehearsal.py "$env:RUNNER_TEMP/runtime/mercs-update.exe" "$env:RUNNER_TEMP/packed" "$env:RUNNER_TEMP/download"
+          if($LASTEXITCODE){exit 1}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rehearsal-${{ matrix.target }}-${{ needs.verify.outputs.sha }}
@@ -234,7 +238,18 @@ jobs:
           setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
             bash tools/release/linux-rehearsal.sh deliver "$trial/install"
       - name: Verify update consent and failure recovery with matching ephemeral trust
-        run: '"$PYTHON" tools/release/pair.py "$RUNNER_TEMP"'
+        run: |
+          set -eu
+          "$PYTHON" tools/release/pair.py "$RUNNER_TEMP"
+          # The setup refuses root, so its own cases run as another user.
+          trial=$(mktemp -d /tmp/openmercs-download.XXXXXXXX)
+          cp -R --reflink=auto tools/release "$trial/tools"
+          cp -R --reflink=auto "$RUNNER_TEMP/packed" "$trial/packed"
+          cp "$RUNNER_TEMP/linux/"* "$trial/"
+          chown -R nobody:nogroup "$trial"
+          cd "$trial"
+          setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+            python3 tools/download_rehearsal.py mercs-update-linux-x64 packed run --setup OpenMercs-Setup-linux-x64.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rehearsal-linux-x64-${{ needs.verify.outputs.sha }}

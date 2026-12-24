@@ -8,7 +8,7 @@ import sys
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from gate import digest
+from gate import carries, digest
 import settings
 
 
@@ -41,6 +41,12 @@ def report(folder, target, sha, version, public):
     checks = {name: digest(folder / name) for name in sorted(expected)}
     if any(checks[p['name']] != p['sha256'] for p in manifest['parts']):
         raise ValueError('changed fixture part')
+    staged = {entry['path']: entry['sha256'] for entry in manifest['files']}
+    for system, setup, updater, packed in (
+            ('windows-x64', 'OpenMercs-Setup.exe', 'mercs-update.exe', 'mercs-update.exe'),
+            ('linux-x64', 'OpenMercs-Setup-linux-x64.sh', 'mercs-update-linux-x64', 'mercs-update')):
+        if target == system and (checks[updater] != staged[packed] or not carries(folder / setup, folder / updater)):
+            raise ValueError('the setup does not carry the packed updater')
     return dict(**identity, fixture_only=True, production_bundle=None,
                 native_signature={'android-arm64':'disposable','macos-arm64':'ad-hoc',
                                   'windows-x64':'unsigned','linux-x64':'none'}[target], sha256=checks)

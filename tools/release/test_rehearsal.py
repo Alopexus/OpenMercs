@@ -1,4 +1,6 @@
 """Isolated fixtures, no production keys, releases, receipts or network."""
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -54,7 +56,18 @@ class ReleaseVersionTests(unittest.TestCase):
                      'windows-x64-bom.json'):
             (dest / name).write_bytes(b'fixture')
         public = self.key.with_suffix('.pub').read_text()
+        setup = dest / 'OpenMercs-Setup.exe'
+        setup.write_bytes(b'MZ program, fixture, more program')
         self.assertEqual(report(dest, 'windows-x64', sha, RELEASE, public)['sequence'], SEQUENCE)
+        # No verifier, another one, and one that is not the packed runtime's.
+        for held in (b'MZ program', b'MZ program, fixturE'):
+            setup.write_bytes(held)
+            with self.assertRaisesRegex(ValueError, 'carry the packed updater'):
+                report(dest, 'windows-x64', sha, RELEASE, public)
+        setup.write_bytes(b'MZ program, another')
+        (dest / 'mercs-update.exe').write_bytes(b'another')
+        with self.assertRaisesRegex(ValueError, 'carry the packed updater'):
+            report(dest, 'windows-x64', sha, RELEASE, public)
 
     def test_the_update_pair_starts_from_the_installed_version(self):
         previous, sequence = SETTINGS.rehearse_from
@@ -117,13 +130,25 @@ class RehearsalTests(unittest.TestCase):
                  'OpenMercs-SDK-linux-x64.zip', 'linux-x64-bom.json')
         for name in names:
             (dest / name).write_bytes(b'fixture')
+        def script(held, digest=None):
+            block = base64.encodebytes(held).decode()
+            return (f"exit 0\n: <<'__OPENMERCS_VERIFIER__'\n{digest or hashlib.sha256(held).hexdigest()}\n"
+                    f"{block}__OPENMERCS_VERIFIER__\n").encode()
+        setup = dest / names[0]
+        setup.write_bytes(script(b'fixture'))
         args = (dest, 'linux-x64', self.sha, RELEASE, self.public)
         self.assertEqual(report(*args)['native_signature'], 'none')
         for name in names[:3]:
+            held = (dest / name).read_bytes()
             (dest / name).unlink()
             with self.assertRaisesRegex(ValueError, 'deliverables'):
                 report(*args)
-            (dest / name).write_bytes(b'fixture')
+            (dest / name).write_bytes(held)
+        for wrong in (b'exit 0\n', script(b'another'), script(b'fixture', 'a' * 64), script(b'fixture')[:-3],
+                      script(b'fixture') * 2):
+            setup.write_bytes(wrong)
+            with self.assertRaisesRegex(ValueError, 'carry the packed updater'):
+                report(*args)
 
     def test_exact_trust_set(self):
         key, other = 'a' * 16, 'b' * 16

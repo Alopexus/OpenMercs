@@ -51,6 +51,21 @@ def digest(file):
             h.update(buf)
     return h.hexdigest()
 
+def carries(setup,updater):
+    """Whether a setup holds this verifier, byte for byte, the one time it
+    runs from: a resource of the Windows setup, a block of the Linux one."""
+    data,wanted=setup.read_bytes(),updater.read_bytes()
+    if not wanted:
+        return False
+    if setup.suffix!='.sh':
+        return data.count(wanted)==1
+    blocks=re.findall(rb"^: <<'__OPENMERCS_VERIFIER__'\n([0-9a-f]{64})\n(.*?)^__OPENMERCS_VERIFIER__\n\Z",data,re.M|re.S)
+    try:
+        return len(blocks)==1 and blocks[0][0].decode()==hashlib.sha256(wanted).hexdigest() \
+            and base64.b64decode(b''.join(blocks[0][1].split()),validate=True)==wanted
+    except ValueError:
+        return False
+
 def check(root,revision,tag,public,receipt):
     keys = [public, *os.environ['OPENMERCS_UPDATE_KEYS'].split(',')]
     if (len(set(keys)) != len(keys)
@@ -95,6 +110,8 @@ def check(root,revision,tag,public,receipt):
                     or not assets.get('mercs-update.exe')
                     or staged.get('mercs-update.exe') != assets['mercs-update.exe']):
                 raise ValueError('missing installer or mismatched standalone updater')
+            if target == 'windows-x64' and not carries(root/'OpenMercs-Setup.exe',root/'mercs-update.exe'):
+                raise ValueError('the Windows setup does not carry the packed updater')
             if target == 'macos-arm64' and f'OpenMercs-{tag[1:]}-macos-arm64.dmg' not in assets:
                 raise ValueError('missing Mac disk image')
             if target == 'linux-x64' and (
@@ -102,6 +119,8 @@ def check(root,revision,tag,public,receipt):
                     or not assets.get('mercs-update-linux-x64')
                     or staged.get('mercs-update') != assets['mercs-update-linux-x64']):
                 raise ValueError('missing Linux setup or mismatched standalone updater')
+            if target == 'linux-x64' and not carries(root/'OpenMercs-Setup-linux-x64.sh',root/'mercs-update-linux-x64'):
+                raise ValueError('the Linux setup does not carry the packed updater')
             suffix = '.exe' if target == 'windows-x64' else ''
             for component in ('client','server','bot','launcher','update','addons','smacker'):
                 if 'mercs-'+component+suffix not in staged:

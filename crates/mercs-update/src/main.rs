@@ -10,10 +10,11 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, ExitCode, Stdio},
-    sync::atomic::{AtomicU8, Ordering::Relaxed},
+    process::{Child, Command, ExitCode, Stdio},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+mod fetch;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn require(ok: bool, msg: &str) -> Result<()> {
     if ok { Ok(()) } else { Err(msg.into()) }
@@ -29,6 +30,8 @@ struct Progress {
     done: u64,
     total: u64,
     said: Option<Instant>,
+    /// Someone reads the reports as they are, and not the launcher.
+    words: Option<fetch::Words>,
 }
 /// What marks a progress line, so that a reader can tell it from the answer.
 const PROGRESS: &str = "OPENMERCS-PROGRESS/1 ";
@@ -55,19 +58,28 @@ impl Progress {
         self.say(self.done == self.total);
     }
     fn line(&self) -> String {
-        format!(
-            "{PROGRESS}{}",
-            serde_json::json!({
-                "stage": self.stage, "version": self.version,
-                "done": self.done, "total": self.total,
-            })
-        )
+        let mut report = serde_json::json!({
+            "stage": self.stage, "version": self.version,
+            "done": self.done, "total": self.total,
+        });
+        if let Some(words) = &self.words {
+            report["words"] = words.of(self).into();
+        }
+        format!("{PROGRESS}{report}")
     }
     fn say(&mut self, now: bool) {
         if !self.on || !now && self.said.is_some_and(|at| at.elapsed() < REPORT_EVERY) {
             return;
         }
         self.said = Some(Instant::now());
+        if let Some(mut words) = self.words.take() {
+            words.note(Instant::now(), self);
+            let shown = words.show(self);
+            self.words = Some(words);
+            if shown {
+                return;
+            }
+        }
         // The launcher may have closed. The work goes on without a reader.
         let _ = writeln!(io::stdout(), "{}", self.line());
     }
@@ -78,16 +90,22 @@ const HELD: u8 = 11;
 static ASKED: AtomicU8 = AtomicU8::new(0);
 const PAUSE_IT: u8 = 1;
 const CANCEL_IT: u8 = 2;
+/// Whether whoever started the download stays with it: a setup does.
+static ATTENDED: AtomicBool = AtomicBool::new(false);
 /// Hear the launcher on standard input. Its end means only that the launcher
-/// has closed, and the download goes on.
+/// has closed, and the download goes on. A setup that has closed installs
+/// nothing more: there its end is a pause.
 fn listen() {
     std::thread::spawn(|| {
         for line in io::stdin().lines().map_while(io::Result::ok) {
-            match line.trim() {
+            match line.trim_start_matches('\u{feff}').trim() {
                 "pause" => ASKED.store(PAUSE_IT, Relaxed),
                 "cancel" => ASKED.store(CANCEL_IT, Relaxed),
                 _ => {}
             }
+        }
+        if ATTENDED.load(Relaxed) && ASKED.load(Relaxed) == 0 {
+            ASKED.store(PAUSE_IT, Relaxed);
         }
     });
 }
@@ -365,10 +383,27 @@ fn fetcher(curl: &Path) -> Result<()> {
     require(cfg!(windows) || curl.is_file(), NO_CURL)
 }
 /// Why curl ended without the whole file.
+#[derive(Debug)]
 struct Stopped {
     code: Option<i32>,
     why: String,
+    /// Of a pack, whose bytes so far are kept.
+    pack: bool,
 }
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.pack {
+            write!(
+                f,
+                "The download stopped: {}. What has arrived is kept.",
+                self.why
+            )
+        } else {
+            write!(f, "download failed ({})", self.why)
+        }
+    }
+}
+impl std::error::Error for Stopped {}
 /// Fetch one address into one file, telling how much of the file is there. An
 /// error from `arrived` ends it.
 fn curl(
@@ -397,13 +432,12 @@ fn curl(
     } else {
         cmd.args(["--noproxy", "*"]);
     }
-    let mut child = cmd
-        .arg("--output")
+    cmd.arg("--output")
         .arg(file)
         .arg("--url")
         .arg(url)
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stderr(Stdio::piped());
+    let mut child = tied(&mut cmd)?;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -426,7 +460,68 @@ fn curl(
     Ok(Err(Stopped {
         code: status.code(),
         why: spoken(&why),
+        pack: false,
     }))
+}
+/// Start curl so that it ends when this program does, however that comes
+/// about. Left alone it would go on writing the file the next start resumes.
+/// macOS has no such tie; there the pack's digest finds what two wrote.
+fn tied(cmd: &mut Command) -> Result<Child> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        unsafe extern "C" {
+            fn prctl(option: i32, ...) -> i32;
+        }
+        // SAFETY: one system call, PR_SET_PDEATHSIG with SIGKILL, in the child.
+        unsafe {
+            cmd.pre_exec(|| {
+                prctl(1, 9usize);
+                Ok(())
+            });
+        }
+    }
+    let child = cmd.spawn()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        /// JOBOBJECT_EXTENDED_LIMIT_INFORMATION.
+        #[repr(C)]
+        #[derive(Default)]
+        struct Limits {
+            times: [i64; 2],
+            flags: u32,
+            set: [usize; 2],
+            processes: u32,
+            affinity: usize,
+            classes: [u32; 2],
+            io: [u64; 6],
+            memory: [usize; 4],
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CreateJobObjectW(security: *const u8, name: *const u16) -> isize;
+            fn SetInformationJobObject(job: isize, class: i32, info: *const Limits, n: u32) -> i32;
+            fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
+        }
+        static JOB: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+        // SAFETY: a private job whose only handle closes with this program,
+        // told (class 9) to end its processes then. Should any call fail,
+        // curl runs as it did without a job.
+        unsafe {
+            let job = *JOB.get_or_init(|| {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                let limits = Limits {
+                    flags: 0x2000,
+                    ..Limits::default()
+                };
+                SetInformationJobObject(job, 9, &raw const limits, size_of::<Limits>() as u32);
+                job
+            });
+            AssignProcessToJobObject(job, child.as_raw_handle() as isize);
+        }
+    }
+    Ok(child)
 }
 /// curl's message without its name and number: "curl: (28) Too slow" says
 /// "Too slow".
@@ -444,9 +539,15 @@ fn length(file: &Path) -> u64 {
 /// The release's description: small, so its time is bounded and it starts anew.
 fn network(file: &Path, url: &str, max: u64) -> Result<()> {
     let limits = ["--connect-timeout", "5", "--max-time", "300"];
-    if let Err(stopped) = curl(file, url, max, &limits, &mut |_| Ok(()))? {
-        return Err(format!("download failed ({})", stopped.why).into());
-    }
+    // The launcher's word waits for the packs, where it can be kept.
+    let mut heard = |_| {
+        if ATTENDED.load(Relaxed) {
+            heed()
+        } else {
+            Ok(())
+        }
+    };
+    curl(file, url, max, &limits, &mut heard)??;
     require(length(file) <= max, "download failed or oversized")
 }
 /// A pack has no time limit. A slow connection is not a broken one: only 30
@@ -516,10 +617,10 @@ fn fetch_pack(
             tries += 1;
         }
         if tries == TRIES || stopped.code == Some(CANNOT_WRITE) {
-            return Err(format!(
-                "The download stopped: {}. What has arrived is kept.",
-                stopped.why
-            )
+            return Err(Stopped {
+                pack: true,
+                ..stopped
+            }
             .into());
         }
         let resume = Instant::now() + PAUSE * 2u32.pow(tries.saturating_sub(1));
@@ -613,6 +714,12 @@ impl Packs {
         }
         for release in fs::read_dir(&home).into_iter().flatten().flatten() {
             let name = release.file_name();
+            // What a setup was unpacking when it, or the computer, ended.
+            if except.is_none()
+                && let Some(half) = name.to_str().filter(|n| owned_path(&home, n).is_ok())
+            {
+                let _ = fs::remove_dir_all(home.join(half));
+            }
             let Some(name) = name.to_str().filter(|n| valid_hex(n, 16)) else {
                 continue;
             };
@@ -628,6 +735,7 @@ impl Packs {
         }
         if except.is_none() {
             let _ = fs::remove_file(home.join(Kept::FILE));
+            let _ = fs::remove_file(home.join(fetch::LOCK));
         }
         let _ = fs::remove_dir(home);
     }
@@ -776,11 +884,13 @@ impl Feed {
         Ok(m)
     }
 }
-/// Unpack a release into `dir`, one pack at a time, each gone before the next.
+/// Unpack a release into `dir`, one pack at a time, each gone before the next
+/// unless `keep` holds them back.
 /// The packs come from `packs`, already checked, or are copied from a folder.
 fn expand(
     feed: &Feed,
     packs: Option<&Packs>,
+    keep: bool,
     dir: &Path,
     m: &Manifest,
     progress: &mut Progress,
@@ -841,7 +951,9 @@ fn expand(
             }
         }
         drop(src);
-        fs::remove_file(file)?;
+        if !keep {
+            fs::remove_file(file)?;
+        }
     }
     require(
         index == m.files.len()
@@ -1069,48 +1181,89 @@ impl Drop for Pending {
         }
     }
 }
-fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
+/// The full path of a folder to install into. Its parent has to exist.
+fn place(dest: &Path) -> Result<PathBuf> {
     let parent = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .canonicalize()?;
-    let root = parent.join(
+    Ok(parent.join(
         dest.file_name()
             .ok_or("choose a new installation directory")?,
-    );
-    let mut work = Pending::create(&parent)?;
+    ))
+}
+fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
+    let root = place(&dest)?;
+    let work = Pending::create(root.parent().ok_or("folder")?)?;
     let feed = Feed::Folder(source.canonicalize()?);
     let dir = Pending::create(&work.0)?;
     let m = feed.fetch(&dir.0)?;
-    expand(&feed, None, &dir.0, &m, &mut Progress::quiet())?;
+    expand(&feed, None, false, &dir.0, &m, &mut Progress::quiet())?;
+    let Feed::Folder(source) = feed else {
+        return Err("a folder was asked for".into());
+    };
+    settle(&root, work, dir, &m, Some(source))?;
+    fetch::done_with(&root);
+    println!("Installed {} to {}", m.version, root.display());
+    Ok(0)
+}
+/// Whether a folder that exists may be installed into: removal left it.
+fn vacant(root: &Path) -> Result<()> {
+    clean(root)?;
+    require(
+        fs::read(checked(root, REMOVED)?)? == MARK && !root.join("current.json").exists(),
+        "choose a new destination",
+    )
+}
+/// Rename a folder that was just written. A security program may still be
+/// reading it, and Windows refuses the rename for as long as it does.
+fn rename_soon(from: &Path, to: &Path) -> Result<()> {
+    let give_up = Instant::now() + Duration::from_secs(20);
+    loop {
+        match fs::rename(from, to) {
+            Err(e)
+                if cfg!(windows)
+                    && matches!(e.raw_os_error(), Some(5 | 32))
+                    && Instant::now() < give_up =>
+            {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            other => return Ok(other?),
+        }
+    }
+}
+/// Make the verified, unpacked `dir` the installation in `root`. Until the
+/// last rename there is none.
+fn settle(
+    root: &Path,
+    mut work: Pending,
+    mut dir: Pending,
+    m: &Manifest,
+    repair_source: Option<PathBuf>,
+) -> Result<()> {
     let name = dir
         .0
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("slot")?
         .to_owned();
-    let mut journal = Journal::default();
-    journal.owned.insert(name.clone());
-    if let Feed::Folder(src) = feed {
-        journal.repair_source = Some(src);
-    }
+    let journal = Journal {
+        owned: BTreeSet::from([name.clone()]),
+        repair_source,
+        ..Journal::default()
+    };
     let state = State {
         active: name.clone(),
         high: m.sequence,
         ..State::default()
     };
-    let mut dir = dir;
     if root.try_exists()? {
-        clean(&root)?;
-        require(
-            fs::read(checked(&root, REMOVED)?)? == MARK && !root.join("current.json").exists(),
-            "choose a new destination",
-        )?;
-        let _writer = lease(&root, "writer.lock", true)?;
+        vacant(root)?;
+        let _writer = lease(root, "writer.lock", true)?;
         #[cfg(not(windows))]
         let _cleanup = Cleanup(root.join("writer.lock"));
-        let helper = program(&root, "update");
+        let helper = program(root, "update");
         if helper.try_exists()? {
             clean(&helper)?;
             require(
@@ -1120,21 +1273,20 @@ fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
         } else {
             fs::copy(program(&dir.0, "update"), helper)?;
         }
-        fs::rename(&dir.0, root.join(&name))?;
+        rename_soon(&dir.0, &root.join(&name))?;
         dir.1 = false;
-        write_record(&root, JOURNAL, &journal)?;
-        save(&root, &state)?;
+        write_record(root, JOURNAL, &journal)?;
+        save(root, &state)?;
         remove_if_present(&root.join(REMOVED))?;
     } else {
         fs::copy(program(&dir.0, "update"), program(&work.0, "update"))?;
         write_record(&work.0, JOURNAL, &journal)?;
         save(&work.0, &state)?;
-        fs::rename(&work.0, &root)?;
+        rename_soon(&work.0, root)?;
         dir.1 = false;
         work.1 = false;
     }
-    println!("Installed {} to {}", m.version, root.display());
-    Ok(0)
+    Ok(())
 }
 fn restore(root: &Path, state: &mut State) -> Result<()> {
     let prev = state.previous.take().ok_or("no previous installation")?;
@@ -1148,7 +1300,7 @@ fn restore(root: &Path, state: &mut State) -> Result<()> {
 }
 fn run() -> Result<u8> {
     let mut args = env::args_os().skip(1);
-    let action=args.next().ok_or("install SOURCE DEST | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove | held | cancel")?;
+    let action=args.next().ok_or("install SOURCE DEST | latest | fetch DEST | forget DEST | vouch ROOT | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove | held | cancel")?;
     let op = action.to_str().ok_or("command")?;
     if op == "--release-info" {
         // Only public key IDs are reported, never keys or credentials.
@@ -1189,18 +1341,30 @@ fn run() -> Result<u8> {
     let mut by_itself = false;
     if matches!(
         op,
-        "check" | "apply" | "verify" | "repair" | "held" | "cancel"
+        "check" | "apply" | "verify" | "repair" | "held" | "cancel" | "fetch" | "latest"
     ) {
+        let (mut attended, mut words) = (false, None);
         args.retain(|a| {
-            progress.on |= a == "--progress";
+            progress.on |= a == "--progress" || a == "--words";
             by_itself |= a == "--unless-held";
-            a != "--progress" && a != "--unless-held"
+            attended |= a == "--attended";
+            if a == "--words" || a == "--attended" {
+                words = Some(fetch::Words::new(a == "--words"));
+            }
+            !["--progress", "--words", "--unless-held", "--attended"]
+                .iter()
+                .any(|own| a == own)
         });
-        if progress.on && op == "check" {
+        progress.words = words;
+        ATTENDED.store(attended, Relaxed);
+        if attended || progress.on && op == "check" {
             listen();
         }
     }
     let mut args = args.into_iter();
+    if matches!(op, "latest" | "fetch" | "forget" | "vouch") {
+        return fetch::run(op, args.next().map(PathBuf::from), &mut progress);
+    }
     if op == "install" {
         return install(
             args.next().ok_or("missing source")?.into(),
@@ -1378,12 +1542,7 @@ fn run() -> Result<u8> {
         },
     };
     let m = feed.fetch(dir)?;
-    if channel() == "stable" {
-        require(
-            Version::parse(&m.version)?.pre.is_empty(),
-            "prerelease on stable feed",
-        )?;
-    }
+    released(&m)?;
     let digest = manifest_id(dir)?;
     if op == "repair" {
         require(
@@ -1448,7 +1607,7 @@ fn run() -> Result<u8> {
         }
         Feed::Folder(_) => None,
     };
-    expand(&feed, packs.as_ref(), dir, &m, &mut progress)?;
+    expand(&feed, packs.as_ref(), false, dir, &m, &mut progress)?;
     if let Some(Packs(own)) = &packs
         && own.starts_with(dir)
     {
@@ -1481,6 +1640,13 @@ fn run() -> Result<u8> {
     println!("Repaired {}", m.version);
     Ok(0)
 }
+/// The stable feed carries no prerelease, whatever signed it.
+fn released(m: &Manifest) -> Result<()> {
+    require(
+        channel() != "stable" || Version::parse(&m.version)?.pre.is_empty(),
+        "prerelease on stable feed",
+    )
+}
 fn ready(m: &Manifest, digest: &str) -> Result<u8> {
     let size = m.parts.iter().map(|p| p.size).sum::<u64>();
     // The update is kept whether or not a launcher is still there to be told.
@@ -1499,14 +1665,13 @@ impl Drop for Cleanup {
 fn main() -> ExitCode {
     match run() {
         Ok(code) => ExitCode::from(code),
+        // Only a setup's word is heard before there is a download to keep.
+        Err(e) if e.is::<Asked>() => ExitCode::from(HELD),
         Err(e) => {
-            if cfg!(windows)
-                && e.downcast_ref::<io::Error>()
-                    .is_some_and(|err| matches!(err.raw_os_error(), Some(225 | 226)))
-            {
-                eprintln!(
-                    "Windows security blocked a file. Check Protection History before retrying. Keep antivirus protection on."
-                );
+            if fetch::PLAIN.load(Relaxed) {
+                eprintln!("OpenMercs setup: {}", fetch::plain(e.as_ref()));
+            } else if fetch::blocked(e.as_ref()) {
+                eprintln!("{}", fetch::BLOCKED);
             } else {
                 eprintln!("OpenMercs setup: {e}");
             }
@@ -1695,7 +1860,7 @@ mod tests {
             fs::write(source.join(&p.name), b).unwrap();
         }
         let mut progress = Progress::quiet();
-        expand(&Feed::Folder(source), None, &dest, &m, &mut progress).unwrap();
+        expand(&Feed::Folder(source), None, false, &dest, &m, &mut progress).unwrap();
         assert_eq!((progress.stage, &*progress.version), ("unpack", "1.0.2"));
         assert_eq!((progress.done, progress.total), (1205, 1205));
         verify(&dest, &m, &mut progress).unwrap();

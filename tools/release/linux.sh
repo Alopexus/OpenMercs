@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The Linux x64 setup for a prepared runtime: the setup script with the icon
-# it places, and the standalone verifier a download folder needs before
-# anything is installed. The programs are first held to the baseline, so a
+# The Linux x64 setup for a prepared runtime: the setup script with the icon it
+# places and the verifier it downloads and installs with, and that verifier
+# once more as a file of its own, for checking a release. The programs are first held to the baseline, so a
 # build made on a newer system cannot ship by accident.
 #   linux.sh <runtime> <new-out-folder>
 set -euo pipefail
@@ -36,21 +36,27 @@ setup=$out/OpenMercs-Setup-linux-x64.sh
 icon=$here/../../assets/OpenMercs_Icon.svg
 grep -q '^<svg ' "$icon"
 [[ $(tail -c 1 "$icon" | od -An -c | tr -d ' ') == '\n' ]]
-if grep -q '__OPENMERCS_ICON__' "$icon" || grep -q "^: <<'__OPENMERCS_ICON__'\$" "$here/linux-setup.sh"; then
-    echo "the icon's marker is already in the icon or the setup" >&2
+if grep -q '__OPENMERCS_' "$icon" || grep -q "^: <<'__OPENMERCS_[A-Z]*__'\$" "$here/linux-setup.sh"; then
+    echo "a marker is already in the icon or the setup" >&2
     exit 1
 fi
-# The icon rides after the script's end as a block the shell reads past, so
-# the whole file stays a valid script.
+# The icon and the verifier ride after the script's end as blocks the shell
+# reads past, so the whole file stays a valid script. The verifier's first line
+# is its digest: a setup that was cut off must not run a part of it.
 {
     cat "$here/linux-setup.sh"
     echo ": <<'__OPENMERCS_ICON__'"
     cat "$icon"
     echo __OPENMERCS_ICON__
+    echo ": <<'__OPENMERCS_VERIFIER__'"
+    sha256sum <"$runtime/mercs-update" | cut -d' ' -f1
+    base64 "$runtime/mercs-update"
+    echo __OPENMERCS_VERIFIER__
 } >"$setup"
 bash -n "$setup"
 # The setup must hand the icon back whole, by the command it uses itself.
 cmp <(sed -e "1,/^: <<'__OPENMERCS_ICON__'\$/d" -e '/^__OPENMERCS_ICON__$/,$d' "$setup") "$icon"
+cmp <(sed -e "1,/^: <<'__OPENMERCS_VERIFIER__'\$/d" -e '/^__OPENMERCS_VERIFIER__$/,$d' "$setup" | sed 1d | base64 -d) "$runtime/mercs-update"
 install -m 755 "$runtime/mercs-update" "$out/mercs-update-linux-x64"
 cmp "$runtime/mercs-update" "$out/mercs-update-linux-x64"
 (cd -- "$out" && sha256sum OpenMercs-Setup-linux-x64.sh mercs-update-linux-x64)

@@ -88,7 +88,7 @@ Use only a separate disposable pair in an offline rehearsal.
 
 | Target | Required production handoff |
 | --- | --- |
-| Windows x64 | Build Setup with `setup-build.ps1 -Distribution -TestPolicy -Out NEW_EXE`. Follow [Windows trust](WINDOWS_TRUST.md). Sign and timestamp all executables before packing. Check bootstrap and installed bytes, standard account shortcuts, upgrade, repair, removal and save recovery. |
+| Windows x64 | Build Setup with `setup-build.ps1 -Distribution -TestPolicy -Verifier RUNTIME/mercs-update.exe -Out NEW_EXE`. Follow [Windows trust](WINDOWS_TRUST.md). Sign and timestamp the runtime before packing, build Setup from the signed verifier, then sign Setup. Check bootstrap and installed bytes, standard account shortcuts, upgrade, repair, removal and save recovery. |
 | macOS arm64 | A separate issuer build is required. Keep `mac.sh` review-only. Approve a permanent bundle ID and increasing build number, entitlements and Developer ID identity. Sign nested binaries first, then the hardened app and disk image. Notarize, staple, verify and run a fresh Apple Silicon install. Ensure the packed executables match the signed bundle. |
 | Android arm64 | A separate permanent app is required. Replace review identity consistently in manifest, Java, generated config and JNI. Require stable verification, increasing version code equal to sequence and the approved permanent signing certificate. Verify arm64 alignment, APK signature and fresh install, upgrade and save retention. Production packing and gating reject missing `android-assets.json`. Review ASTC, worlds, rooms, attribution and delivery before adding the lock. |
 

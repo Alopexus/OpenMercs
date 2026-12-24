@@ -88,28 +88,32 @@ internal sealed partial class Setup {
         Action<string> take=f=>File.Move(f,Path.Combine(away,Path.GetFileName(f)));
         Action<string> bring=f=>File.Move(Path.Combine(away,Path.GetFileName(f)),f);
         Expect(packs.Length>1&&Missing(Here)==null,"a whole package misses nothing");
+        Expect(!download&&!Alone(Here),"I0 a whole package is used, and no feed");
         foreach(var f in all)take(f);
-        page=Page.Missing;Render();
-        Expect(Said().Contains("windows-x64.json")&&Said().Contains("same folder as this setup")&&Said().Contains(ReleasePage)
-            &&another.Visible&&next.Text=="CHECK AGAIN","I0 a setup alone says what belongs beside it");
-        Shot("I0-alone");
+        Expect(Alone(Here),"I0 a setup alone downloads");
         foreach(var f in all.Where(f=>f!=packs[1]))bring(f);
-        ProcessDialogKey(Keys.Enter);
+        Expect(!Alone(Here),"I0 part of a package is not a setup alone");
+        page=Page.Missing;Render();
+        Expect(next.Text=="DOWNLOAD AND INSTALL"&&another.Visible&&another.Text=="CHECK AGAIN"&&Said().Contains("same folder as this setup")
+            &&Said().Contains(ReleasePage),"I0 part of a package offers both ways");
         Expect(page==Page.Missing&&Said().Contains(Path.GetFileName(packs[1]))&&!Said().Contains(Path.GetFileName(packs[0])),"I0 the one pack missing is named");
         Shot("I0-one");
         bring(packs[1]);
         var good=File.ReadAllBytes(packs[1]);
         File.WriteAllBytes(packs[1],good.Take(good.Length-1).ToArray());
-        ProcessDialogKey(Keys.Enter);
+        another.PerformClick();
         Expect(page==Page.Missing&&Said().Contains("NOT COMPLETE"),"I0 a pack cut off is named");
         Shot("I0-cut");
         var bad=(byte[])good.Clone();bad[bad.Length/2]^=1;
         File.WriteAllBytes(packs[1],bad);
-        ProcessDialogKey(Keys.Enter);
-        Expect(page==Page.Welcome&&!another.Visible&&another.Text=="CHOOSE ANOTHER FOLDER","I0 goes on once all are there");
+        another.PerformClick();
+        Expect(page==Page.Welcome&&!download&&!another.Visible&&another.Text=="CHOOSE ANOTHER FOLDER","I0 goes on once all are there");
         string before=root;root=install;
         page=retry=Page.Shortcuts;
+        // The verifier is the setup's own: none has to be beside it.
+        File.Move(Path.Combine(Here,Bootstrap),Path.Combine(away,Bootstrap));
         await Execute();
+        File.Move(Path.Combine(away,Bootstrap),Path.Combine(Here,Bootstrap));
         Expect(page==Page.Failed&&Said().Contains("DAMAGED")&&Said().Contains(Path.GetFileName(packs[1]))&&!File.Exists(Path.Combine(install,"current.json"))
             &&Registry.CurrentUser.ValueCount==0,"I7 the damaged pack is named and nothing registered ("+Said()+")");
         Shot("I7-damaged");
@@ -236,7 +240,7 @@ internal sealed partial class Setup {
             &&Registry.CurrentUser.ValueCount==0,"a directory named like the setup still refuses another build ("+Said()+")");
         Directory.Delete(installed);File.Copy(other,installed);
         existing=false;await Execute();
-        Expect(page==Page.Done&&Matches(installed,Application.ExecutablePath)&&Matches(helper,Path.Combine(Here,Bootstrap))
+        Expect(page==Page.Done&&Matches(installed,Application.ExecutablePath)&&Matches(helper,Path.Combine(Carried(),Bootstrap))
             &&File.Exists(Path.Combine(root,"current.json"))&&!File.Exists(marker),"setup B installs over what removal of A left ("+Said()+")");
         Expect(Registry.CurrentUser.ValueCount==4&&(string)Registry.CurrentUser.GetValue("InstallLocation")==root
             &&(string)Registry.CurrentUser.GetValue("UninstallString")=="\""+installed+"\" --remove","B registered");
@@ -250,7 +254,156 @@ internal sealed partial class Setup {
         await Execute();
         Expect(page==Page.Done,"the installation's own setup resumes after the refusal");
     }
-    internal static int RunTest(){
+    static void Feed(string fault){
+        using(var web=new System.Net.WebClient{Proxy=null})web.DownloadString(System.Environment.GetEnvironmentVariable("OPENMERCS_FIXTURE")+"/fault/"+fault);
+    }
+    static async Task Until(Func<bool> met,string what,int seconds=30){
+        var end=DateTime.UtcNow.AddSeconds(seconds);
+        while(!met()){
+            if(DateTime.UtcNow>end)throw new Exception("FAILED waiting for "+what);
+            await Task.Delay(15);
+        }
+    }
+    async Task Refused(string fault,string says,string shot){
+        latest=null;Feed(fault);
+        page=Page.Folder;Render();
+        await Until(()=>page==Page.Failed,fault);
+        Expect(Said().Contains(says)&&next.Text=="TRY AGAIN"&&!Directory.Exists(root),"D3 "+shot+" ("+Said()+")");
+        Shot("D3-"+shot);
+    }
+    // The setup alone in its folder. The feed stands in for GitHub.
+    async Task Download(){
+        string install=Path.Combine(Here,"Métal 世界 OpenMercs"),kept=Kept(install);
+        Expect(download&&page==Page.Welcome&&Said().Contains("downloads the latest release")&&!another.Visible,"D1 a setup alone goes to the feed");
+        Shot("D1-welcome");
+        agree.Checked=true;root=install;
+        page=Page.Folder;Render();
+        Expect(!next.Enabled&&detail.Text.Contains("Asking GitHub"),"D2 asks before anything is chosen");
+        Shot("D2-asking");
+        await Until(()=>latest!=null&&next.Enabled,"the release");
+        Expect(detail.Text.Contains(latest.Version)&&detail.Text.Contains("to download")&&detail.Text.Contains("free on this drive"),"D2 version, download and room ("+detail.Text+")");
+        Shot("D2-ready");
+        ShowDownload(0,1000000000);
+        Expect(next.Enabled,"D2 a small release fits");
+        ShowDownload(0,latest.Size);
+        Expect(!next.Enabled&&status.Text.Contains("Not enough room"),"D2 no room is refused before the download");
+        Shot("D2-full");
+        await Refused("403","Wait an hour","limited");
+        await Refused("503","a fault at the moment","fault");
+        await Refused(".sig","does not carry OpenMercs' own signature","signature");
+        await Refused("short","did not arrive whole","manifest-cut");
+        string feed=System.Environment.GetEnvironmentVariable("OPENMERCS_FIXTURE");
+        Feed("slow");
+        System.Environment.SetEnvironmentVariable("OPENMERCS_FIXTURE","http://127.0.0.1:9");
+        latest=null;page=Page.Folder;Render();
+        await Until(()=>page==Page.Failed,"no network");
+        Expect(Said().Contains("on the internet"),"D3 no network ("+Said()+")");
+        Shot("D3-offline");
+        System.Environment.SetEnvironmentVariable("OPENMERCS_FIXTURE",feed);
+        next.PerformClick();
+        Expect(page==Page.Folder,"D3 try again asks again");
+        await Until(()=>latest!=null&&next.Enabled,"the release");
+        next.PerformClick();
+        Expect(page==Page.Shortcuts&&next.Text=="INSTALL","D4 shortcuts");
+
+        retry=page;
+        var work=Execute();
+        await Until(()=>part>.2&&pace.Text.Contains("/s"),"a third of it");
+        Expect(doing.Text.Contains("Downloading OpenMercs")&&detail.Text.Contains("%")&&pace.Text.Contains("left")&&back.Visible,"D4 progress ("+detail.Text+" / "+pace.Text+")");
+        Shot("D4-downloading");
+        ProcessDialogKey(Keys.Escape);
+        Expect(page==Page.Stopping&&ActiveControl==next&&next.Text=="GO ON"&&Said().Contains(kept),"D5 CANCEL asks first");
+        Shot("D5-asks");
+        ProcessDialogKey(Keys.Escape);
+        Expect(page==Page.Progress&&busy,"D5 Escape goes on");
+        Feed("stall");
+        await Until(()=>pace.Text.Contains("waiting for the connection"),"a stall to be named",25);
+        Shot("D4-waiting");
+        Feed("slow");
+        back.PerformClick();
+        back.PerformClick();
+        await work;
+        Expect(page==Page.Stopped&&Arrived(root)>0&&Said().Contains(kept)&&!Directory.Exists(install)&&Registry.CurrentUser.ValueCount==0,"D6 kept, nothing installed ("+Said()+")");
+        Shot("D6-kept");
+        long had=Arrived(root);
+        using(var again=new Setup(false,false)){
+            Expect(again.download&&again.root==install&&again.Said().Contains("already here"),"D6 a second start finds the folder and the download");
+            again.CreateControl();again.latest=latest;again.page=Page.Folder;again.Render();
+            Expect(again.detail.Text.Contains("already here"),"D6 its folder page counts it ("+again.detail.Text+")");
+            // The helper of a setup that is gone: its pipe closes, it keeps and ends.
+            string helper=again.HelperOf(root);
+            Expect(helper=="11","D6 a setup that ends leaves a download that is kept ("+helper+")");
+        }
+        Expect(Arrived(root)>=had,"D6 nothing of it was lost");
+
+        // Its helper ended from outside. What came is kept, and used.
+        page=retry=Page.Shortcuts;work=Execute();
+        await Until(()=>fetching!=null&&part>.3,"more of it");
+        fetching.Kill();await work;
+        had=Arrived(root);
+        Expect(page==Page.Failed&&had>0&&another.Visible&&another.Text==Delete&&Said().Contains("What has arrived is kept"),"D7 a killed helper ("+Said()+")");
+        Shot("D7-ended");
+        another.PerformClick();
+        await Until(()=>!busy,"deleting");
+        Expect(page==Page.Stopped&&!Directory.Exists(kept)&&!File.Exists(Begun)&&Said().Contains("deleted"),"D6 deleted, and nothing left");
+        Shot("D6-deleted");
+        Feed(".pack");
+        next.PerformClick();
+        await Until(()=>!busy,"a changed pack");
+        Expect(page==Page.Failed&&Said().Contains("not the one the release was signed with")&&!Directory.Exists(install)&&Registry.CurrentUser.ValueCount==0,"D7 a changed pack ("+Said()+")");
+        Shot("D7-changed");
+        Feed("slow");
+        page=retry=Page.Shortcuts;work=Execute();
+        await Until(()=>page==Page.Progress&&part>.2,"some of it");
+        back.PerformClick();another.PerformClick();await work;
+        Expect(page==Page.Stopped&&!Directory.Exists(kept)&&!Directory.Exists(install),"D5 DELETE IT leaves nothing");
+        busy=stoppable=true;page=Page.Progress;Render();Show("unpack",latest.Version,1240000000,3100000000,"1.24 GB of 3.10 GB");
+        Expect(!back.Visible&&doing.Text.Contains("Checking and unpacking"),"D4 no CANCEL while it installs");
+        Shot("D4-unpacking");busy=false;
+
+        Feed("cut");
+        page=retry=Page.Shortcuts;Render();next.PerformClick();
+        await Until(()=>!busy,"the installation",60);
+        Expect(page==Page.Done&&File.Exists(Path.Combine(install,"current.json"))&&!Directory.Exists(kept)&&!File.Exists(Begun),"D8 installed over a connection that broke off three times ("+Said()+")");
+        CheckRegistration("D8");
+        RunHelper(root,"verify");
+        Expect(Vouched(),"D8 the bootstrap is the installed release's");
+        using(var again=new Setup(false,false)){
+            Expect(again.page==Page.Installed&&again.next.Text=="START OPENMERCS"&&again.Said().Contains("UPDATES page"),"D9 an installation is pointed to, not touched");
+            again.Opacity=0;again.ShowInTaskbar=false;again.StartPosition=FormStartPosition.Manual;again.Location=new Point(-10000,-10000);
+            again.Show();again.Shot("D9-installed");
+        }
+        string helperFile=Path.Combine(root,Bootstrap);
+        var bootstrap=File.ReadAllBytes(helperFile);
+        File.AppendAllText(helperFile,"A");
+        Expect(!Vouched(),"D9 a changed bootstrap is not the installed release's");
+        page=retry=Page.Shortcuts;await Execute();
+        Expect(page==Page.Failed&&Said().Contains("matching the installed bootstrap"),"D9 and the setup does not run it");
+        File.WriteAllBytes(helperFile,bootstrap);
+
+        string edited=Path.Combine(Directory.GetDirectories(root).Single(),"mercs-bot.exe");
+        File.WriteAllText(edited,"edited");
+        repair=true;page=Page.Repair;Render();
+        Expect(next.Text=="DOWNLOAD"&&another.Text=="CHOOSE PACKAGE","D10 a repair needs no package");
+        Shot("D10-repair");
+        next.PerformClick();
+        await Until(()=>!busy,"the repair",60);
+        Expect(page==Page.Repaired&&!Directory.Exists(kept),"D10 repaired from the feed ("+Said()+")");
+        Shot("D10-repaired");
+        RunHelper(root,"verify");
+        repair=false;
+    }
+    string HelperOf(string dir){
+        using(var p=new System.Diagnostics.Process{StartInfo=Start(Carried(),"fetch "+Quote(dir)+" --progress --attended")}){
+            p.StartInfo.RedirectStandardInput=p.StartInfo.RedirectStandardOutput=true;
+            p.Start();
+            p.StandardOutput.ReadLine();p.StandardOutput.ReadLine();
+            p.StandardInput.Close();
+            p.StandardOutput.ReadToEnd();p.StandardError.ReadToEnd();p.WaitForExit();
+            return p.ExitCode.ToString();
+        }
+    }
+    internal static int RunTest(bool alone){
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         int result=1;
         using(var window=new Setup(false,false)){
@@ -259,9 +412,12 @@ internal sealed partial class Setup {
             window.Shown+=async (s,e)=>{
                 try{
                     await Task.Yield();
-                    await window.Exercise();
-                    window.next.PerformClick();
-                    Expect(window.IsDisposed,"I6 finish without starting");
+                    if(alone){await window.Download();window.Close();}
+                    else{
+                        await window.Exercise();
+                        window.next.PerformClick();
+                    }
+                    Expect(window.IsDisposed&&!Directory.GetDirectories(Path.GetTempPath(),"OpenMercs-Setup-*").Any(),"I6 finish without starting, and its own verifier put away");
                     Console.WriteLine(passed+" checks passed");result=0;
                 }catch(Exception failure){Console.WriteLine(failure);window.busy=false;window.Close();}
             };
@@ -271,5 +427,5 @@ internal sealed partial class Setup {
     }
 }
 internal class Fixture {
-    [STAThread] static int Main(){return Setup.RunTest();}
+    [STAThread] static int Main(string[] args){return Setup.RunTest(args.Length==1&&args[0]=="--download");}
 }

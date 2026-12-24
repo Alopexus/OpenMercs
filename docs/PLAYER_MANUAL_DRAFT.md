@@ -46,7 +46,7 @@ Where the program looks, in this order:
 
 - **Windows x64**, **macOS on Apple silicon**, **Android arm64** (Android 8 or later) or **Linux x64** (glibc 2.35 or later: Ubuntu 22.04, Debian 12 and newer). Linux is the newest and has been flown the least. [Linux package](../tools/release/LINUX.md) has its details.
 - Graphics: a Vulkan driver on Linux and Android. The desktop game also has a software renderer in Options, GRAPHICS, ADVANCED. The slowest PC the project measures on has a GTX 960 at 1920 by 1080. The quality level and render scale in section 10 are for machines like it.
-- Disk space: a desktop download is about 3.1 GB, and the Windows setup asks for twice that while it installs.
+- Disk space: a desktop download is about 3.1 GB, and the Windows and Linux setups ask for twice that while they install.
 
 ### 2.3 Optional
 
@@ -57,12 +57,16 @@ Where the program looks, in this order:
 
 ## 3. Installing, and the first run
 
-Download every file listed for your system on the [releases page](https://github.com/Alopexus/OpenMercs/releases) into one folder, and keep their names.
+On Windows and Linux you need one file from the [releases page](https://github.com/Alopexus/OpenMercs/releases), the setup. It downloads the rest itself. On macOS and Android, download every file listed for your system into one folder and keep their names.
 
-- **Windows.** Run `OpenMercs-Setup.exe` and choose an installation folder. The setup needs all of the downloaded files beside it, and names the ones that are missing. The programs have no publisher signature, so Windows may warn you.
+- **Windows.** Run `OpenMercs-Setup.exe` and choose an installation folder. The setup says how much it will download and how much room it needs, then downloads the latest release, checks it and installs it. The programs have no publisher signature, so Windows may warn you.
 - **macOS.** Open the `.dmg` with its `.dmgpart` beside it, and start **OpenMercs**. The app is not notarised, so macOS may refuse to open it. Leave your Mac's protections on.
-- **Linux.** Run `bash OpenMercs-Setup-linux-x64.sh` as your normal user. It adds a menu entry.
+- **Linux.** Run `bash OpenMercs-Setup-linux-x64.sh` as your normal user. It says the same and asks before it downloads; with `--download` it does not ask. It needs `curl`, and it adds a menu entry.
 - **Android.** Install `OpenMercs.apk`, then see section 5.5.
+
+**If the download stops.** A download that breaks off carries on where it stopped, also after a restart: start the setup again and choose the same folder. On Windows, **CANCEL** asks whether to keep what has arrived or delete it. On Linux, press Ctrl-C to stop; what has arrived is kept. It waits beside the installation folder, in `.OpenMercs-download`, and goes away when the installation is done. To get rid of it without installing, press **DELETE DOWNLOAD** in the Windows setup, run the Linux setup with `--forget`, or delete that folder.
+
+**Without a network.** Download every file listed for your system on another computer, put them in one folder with the setup and keep their names. The setup then installs from them and uses no network. If some are missing it names them, and offers to download the latest release instead.
 
 **The first run.** The launcher opens and asks for the original game.
 
@@ -78,7 +82,7 @@ If a copy cannot be used, the launcher says why and what to do next, and **NEED 
 
 The launcher remembers the folder. Its other pages set the display, soundtrack, game rules, controls, add-ons and multiplayer, and **PLAY IN STEAMVR** starts the game in a headset. **GAME FILES** changes the folder later.
 
-**Updates.** The launcher looks for a new version when it starts, unless you turn that off on its **UPDATES** page. It downloads and checks the update while you play, and **RESTART TO FINISH** installs it. Versions after 1.0.1 show the download's progress and let you pause, resume or cancel it. **ROLL BACK** returns to the version before, though an older version may not read newer saves. Do not run a new setup over an installed copy.
+**Updates.** The launcher looks for a new version when it starts, unless you turn that off on its **UPDATES** page. It downloads and checks the update while you play, and **RESTART TO FINISH** installs it. Versions after 1.0.1 show the download's progress and let you pause, resume or cancel it. **ROLL BACK** returns to the version before, though an older version may not read newer saves. You do not need a new setup for that, and a setup does not change an installed copy.
 
 **Messages.** Under **PLAY** the launcher can show a short message from the OpenMercs team: news, or a known fault. The × puts it away. It asks `motd.openmercs.com` when it opens. That address sees your internet address, as any website does, and the launcher sends it nothing else about you or your computer. **Show messages from the OpenMercs team on Home**, on the **UPDATES** page, turns it off.
 
@@ -614,7 +618,9 @@ Each fault below is one the project's own documents or messages name.
 | What you see | Why, and what to do |
 | --- | --- |
 | The launcher asks where the original game is | The search found no usable copy. Section 3. |
-| The setup says to choose the setup beside the complete signed package | Some of the downloaded files are missing from its folder. Download them all, then run it again. |
+| The setup says to choose the setup beside the complete signed package | You have the 1.0.1 setup or an older one, and some of the downloaded files are missing from its folder. Download them all, or use the newest setup, which downloads them itself. |
+| The setup says that GitHub is refusing this connection for now | GitHub answers a limited number of requests an hour from one address, and others may share yours. Wait an hour and try again. |
+| The setup says that a file or the release was refused | What arrived was not what OpenMercs signed. Nothing was installed. Try again later, and report it if it stays. Do not get the files from another place. |
 | An update stops with "download failed or oversized" | In 1.0.0 and 1.0.1 each part of an update has five minutes to arrive, which needs about 15 Mbit/s. On a slower connection, download the files from the releases page, uninstall the old version and run the new setup. Your saves stay. |
 | Every sky is black | `SKYGND.PAR` is not beside `MW2.PRJ`. |
 | A career offers no random contracts | `MW2SHELL.DLL` is not beside `MW2.PRJ`. |

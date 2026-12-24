@@ -7,7 +7,7 @@ Linux on x86_64 is a deployment target beside Windows, macOS and Android. It use
 - A 64-bit x86 system with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora, Arch, SteamOS 3 and what follows them. Systems built on musl are not supported.
 - A Vulkan graphics driver. Without one the menus draw in software; missions have not been tried that way.
 - The libraries every desktop carries: ALSA (`libasound.so.2`), udev (`libudev.so.1`), and either the Wayland client library or X11 with `libxkbcommon-x11`.
-- `/usr/bin/curl` for updates. A fresh Ubuntu desktop has none: the setup says so, and so does an update check. `zenity` or `kdialog` for FIND MY GAME and the BROWSE buttons; pasting a path works without them.
+- `/usr/bin/curl` for the setup's download and for updates. A fresh Ubuntu desktop has none: the setup says so, and so does an update check. `zenity` or `kdialog` for FIND MY GAME and the BROWSE buttons; pasting a path works without them.
 
 The setup names anything it cannot find and installs regardless.
 
@@ -16,11 +16,23 @@ The setup names anything it cannot find and installs regardless.
 | Asset | From |
 | --- | --- |
 | `linux-x64.json`, `linux-x64.sig`, `linux-x64-NNNN.pack` | `pack.py --target linux-x64`, signed with the release's update key |
-| `OpenMercs-Setup-linux-x64.sh` | `linux.sh`: [linux-setup.sh](linux-setup.sh) with the icon appended |
-| `mercs-update-linux-x64` | `linux.sh`: the verifier from the packed runtime, byte for byte |
+| `OpenMercs-Setup-linux-x64.sh` | `linux.sh`: [linux-setup.sh](linux-setup.sh) with the icon and the verifier appended |
+| `mercs-update-linux-x64` | `linux.sh`: the verifier from the packed runtime, byte for byte. The setup carries the same; the file is for checking a release |
 | `OpenMercs-SDK-linux-x64.zip` | `tools/addons/bundle.py` |
 
-A player puts them in one folder and runs `bash OpenMercs-Setup-linux-x64.sh`. The setup copies the verifier to a private folder, since a download keeps no executable bit, and has it check the signature and every file and write the installation. The setup itself writes a menu entry, its icon and a copy of itself for `--remove` and `--repair`. Nothing needs root.
+A player downloads `OpenMercs-Setup-linux-x64.sh` alone and runs it with `bash`. It asks GitHub for the latest release, says how much there is to download and how much room it needs, and asks before it starts. With the packs, the `.json` and the `.sig` beside it, it installs from those and uses no network. With some of them it names the others and offers the download. See [decision 0342](../../docs/decisions/0342-one-file-to-download.md).
+
+| Option | What it does |
+| --- | --- |
+| `--download` | Fetch the latest release and install it, no questions. For scripts: without a terminal the setup downloads only when told to |
+| `--package DIR` | Install from the package in that folder, no network |
+| `--dest DIR`, `--no-menu` | Another folder; no menu entry |
+| `--forget` | Delete an unfinished download |
+| `--repair`, `--remove` | Restore the installed version, from a package or with `--download`; take it away |
+
+An unfinished download waits beside the destination, in `.OpenMercs-download`, after Ctrl-C, a broken connection or a restart. Running the setup again with the same destination carries on. It is deleted when the installation is done. The exit status is 0 only when everything asked for was done.
+
+The setup writes the verifier it carries to a private folder, holds it to its digest, and has it download, check the signature and every file, and write the installation. The setup itself writes a menu entry, its icon and a copy of itself for `--remove` and `--repair`. Nothing needs root.
 
 | Where | What |
 | --- | --- |
@@ -48,6 +60,8 @@ bash tools/release/linux.sh "$RUNTIME" "$OUT"
 A release build sets `MERCS_BUILD_ID`, `OPENMERCS_CHANNEL` and `OPENMERCS_UPDATE_KEYS` as the other desktop targets do, maps the build machine's paths out of the programs with `RUSTFLAGS` and `CFLAGS` as the workflow does, and prepares its runtime from the reviewed desktop assets, which are the same files on every desktop system.
 
 `linux-rehearsal.sh <deliver> <scratch>` installs a delivered folder into a scratch home, starts the launcher without a window through the bootstrap, refuses a second install, repairs a damaged file, removes, and installs again, then has a setup of different bytes install over what removal left, refused by the live installation and by a removed folder that kept a changed file. It needs no display and touches nothing outside the scratch folder.
+
+`download_rehearsal.py <updater> <package> <scratch> --setup <setup>` is the proof of the download: real processes against a feed on the loopback, the cases side by side, and the setup itself asked, told, stopped, cut off, without room and without `curl` (the last two in a user namespace, and named when that is not allowed). `--old <package>` adds the refusal of a release older than the setup.
 
 `pair.py <work>` is the update's proof, the one Windows has: with `TARGET=linux-x64` it packs a predecessor from the same runtime, installs it, and serves the newer package from a loopback feed. A bad signature, a bad pack and a cut download are each refused; the update is offered, taken through the launcher, rolled back, and refused as a replay; then repair, removal and a second install, with a career file kept throughout.
 
