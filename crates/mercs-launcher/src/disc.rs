@@ -39,6 +39,8 @@ pub enum Edition {
     Titanium,
     ThreeDfx,
     FirstWindows,
+    /// In a packed file nobody has opened yet.
+    Unopened,
     /// Titanium's archive by its length and not by its sum.
     AlmostTitanium,
     Dos,
@@ -97,17 +99,19 @@ impl Edition {
 /// One file or folder of a disc.
 #[derive(Debug, Clone)]
 pub struct Node {
-    len: usize,
-    dir: bool,
-    at: At,
+    pub len: usize,
+    pub dir: bool,
+    pub at: At,
 }
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum At {
+pub enum At {
     Sector(u32),
     Path(PathBuf),
+    /// In a packed file: its place in the list.
+    Packed(usize),
 }
 
-type Listing = BTreeMap<String, Node>;
+pub type Listing = BTreeMap<String, Node>;
 /// Each folder of a tree by its path in capitals, the root's empty.
 pub type Folders = BTreeMap<Vec<String>, Listing>;
 
@@ -262,10 +266,11 @@ pub fn looks(head: &[u8], tail: &[u8], len: u64, disc: bool) -> Looks {
     if disc {
         return if len < 64 * BLOCK as u64 {
             Looks::CutShort
+        } else if len % 2352 == 0 || len % 2448 == 0 {
+            // Most tracks begin with a silence.
+            Looks::Music
         } else if head.iter().all(|&b| b == 0) {
             Looks::Broken
-        } else if len % 2352 == 0 || len % 2448 == 0 {
-            Looks::Music
         } else {
             Looks::Other
         };
@@ -560,7 +565,7 @@ pub fn place_of(folders: &Folders, path: &[String]) -> Option<PathBuf> {
     let (name, up) = path.split_last()?;
     match &folders.get(up)?.get(name)?.at {
         At::Path(path) => Some(path.clone()),
-        At::Sector(_) => None,
+        At::Sector(_) | At::Packed(_) => None,
     }
 }
 
@@ -807,7 +812,7 @@ fn same(file: &Path, data: &[u8]) -> bool {
 }
 
 /// Whether `size` bytes fit where `root` is or will be.
-fn room(root: &Path, size: u64) -> Result<(), Trouble> {
+pub fn room(root: &Path, size: u64) -> Result<(), Trouble> {
     let there = root.ancestors().find(|p| p.is_dir());
     match there.and_then(crate::runtime::space) {
         Some(free) if free < size + 16 * 1024 * 1024 => Err(Trouble::new(

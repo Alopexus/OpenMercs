@@ -72,13 +72,15 @@ On Windows and Linux you need one file from the [releases page](https://github.c
 
 **The first run.** The launcher opens and asks for the original game.
 
-You do not need to install the original. The launcher reads its CD, a disc image or a folder.
+You do not need to install the original. The launcher reads its CD, a disc image or a folder. You do not need to unpack it either: a ZIP, 7z or RAR with one of these in it will do.
 
 1. At the first start it looks by itself: in the CD drives, in the folders the original's installer used, and in your Downloads, Desktop and Documents. Nowhere else, and **STOP LOOKING** ends it. On a Mac it leaves your own folders alone until you press **SEARCH FOR ME**.
 2. If it finds copies, it shows them with their edition, the best first. Press **USE THIS ONE**.
 3. If not, press **FIND MY GAME** and choose the disc image, or open the CD or the folder and press the button there. Or drop any of them anywhere on the window.
-4. From a CD or an image it copies what the game needs, about 160 MB, into its own folder. An installed copy is read where it is. It checks the files and says what is missing.
+4. From a CD, an image or a packed file it copies what the game needs, about 160 MB, into its own folder. An installed copy is read where it is. It checks the files and says what is missing.
 5. Press **CONTINUE**, choose the soundtrack, then **PLAY**.
+
+ZIP files open on every computer. For 7z and RAR the launcher asks the computer: Windows 11, an up-to-date Windows 10 and macOS open most of them by themselves, Windows also with 7-Zip if you have it, and Linux needs `bsdtar` (libarchive-tools), `7zip` or `unrar`. While it opens a packed file, the launcher needs room for the disc image in it, tells you how much, and frees it again.
 
 If a copy cannot be used, the launcher says why and what to do next, and **NEED HELP?** opens [the guide](guides/finding-your-game.md) at that place.
 

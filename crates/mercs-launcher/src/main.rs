@@ -28,6 +28,7 @@ mod osk {
 mod disc;
 mod find;
 mod news;
+mod packed;
 mod pages;
 mod runtime;
 mod trouble;
@@ -168,9 +169,9 @@ fn run(args: Vec<String>) -> Result<i32, String> {
 
 /// The folder to play from, whatever form of the game was named.
 fn found(given: &std::path::Path) -> Result<PathBuf, String> {
-    let go = std::sync::atomic::AtomicBool::new(false);
+    let go = Default::default();
     find::look(given, &go)
-        .and_then(|find| find::bring(&find, &disc::media_root()?, &go))
+        .and_then(|find| find::bring(&find, &disc::media_root()?, &go, &|_| ()))
         .map_err(|trouble| {
             find::note(&trouble.line());
             trouble.line()

@@ -112,7 +112,7 @@ fn gradient(painter: &egui::Painter, rect: egui::Rect, colors: [Color; 4]) {
     painter.add(mesh);
 }
 
-fn middle(value: &str, limit: usize) -> String {
+pub(crate) fn middle(value: &str, limit: usize) -> String {
     let len = value.chars().count();
     if len <= limit {
         return value.to_owned();
@@ -452,6 +452,12 @@ impl Pages {
                 self.lease = Some(lock);
                 self.choice = news::Choice::load();
                 self.initial = true;
+                // What a launcher ended in the middle of a packed file left.
+                std::thread::spawn(|| {
+                    if let Ok(root) = crate::disc::media_root() {
+                        crate::packed::sweep(&root);
+                    }
+                });
                 self.first_run = !crate::machine::path().is_ok_and(|p| p.exists());
                 if self.first_run {
                     self.setup = Some(Stage::Search);

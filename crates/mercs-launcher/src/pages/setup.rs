@@ -194,7 +194,7 @@ impl Pages {
         } else {
             reading(
                 ui,
-                "OpenMercs needs your own copy of MechWarrior 2: Mercenaries, and reads it by itself. The original’s installer is not needed. Choose the CD, a disc image or a folder.",
+                "OpenMercs needs your own copy of MechWarrior 2: Mercenaries, and reads it by itself. The original’s installer is not needed. Choose the CD, a disc image, a folder, or a ZIP, 7z or RAR of one of them.",
             );
             if let Some(old) = &self.previous_media
                 && !old.usable
@@ -227,7 +227,7 @@ impl Pages {
                 self.find_buttons(ui, help, !finds);
                 ui.label(
                     RichText::new(
-                        "Or drop the CD, the image or the folder anywhere on this window. SEARCH FOR ME looks in the usual places.",
+                        "Or drop the CD, the file or the folder anywhere on this window. SEARCH FOR ME looks in the usual places.",
                     )
                     .size(15.)
                     .color(BODY),
@@ -276,7 +276,7 @@ impl Pages {
         ui.horizontal(|ui| {
             let edit = ui.add(field(
                 &mut self.original,
-                "Or paste the path of the image or folder here",
+                "Or paste the path of the file or folder here",
                 ui.available_width() - 100.,
             ));
             if ui
@@ -322,6 +322,17 @@ impl Pages {
             .color(MUTED),
         );
         ui.add_space(8.);
+        if !self.finder.searching && self.finder.working() {
+            if ui
+                .add(secondary("STOP", 90.).min_size(vec2(90., 44.)))
+                .clicked()
+            {
+                self.finder.halt();
+                self.original.clear();
+                self.focus = true;
+            }
+            return;
+        }
         if self.finder.searching {
             reading(
                 ui,
