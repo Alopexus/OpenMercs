@@ -644,7 +644,7 @@ Each fault below is one the project's own documents or messages name.
 
 ## 14. What is not finished
 
-OpenMercs is in community preview. What is still open:
+What is still open in this version:
 
 - Nine of the original's Mech chassis are remade. The others fly with the original's models in both presets.
 - Play over the internet has had few real matches. Everyone needs the same version.
