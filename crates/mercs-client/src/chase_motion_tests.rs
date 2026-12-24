@@ -35,7 +35,7 @@ struct Motion {
 fn fly(runtime: &MissionRuntime, extent: f32, poses: &[Pose], every: usize) -> (Motion, Vec<f32>) {
     let mut track = Track::default();
     track.size(extent);
-    let mut last: Option<(Vec3, f32)> = None;
+    let mut last: Option<(Vec3, f32, f32)> = None;
     let mut heading = 0_i32;
     let mut out = Motion {
         nearest: f32::MAX,
@@ -53,7 +53,12 @@ fn fly(runtime: &MissionRuntime, extent: f32, poses: &[Pose], every: usize) -> (
         }
         let offset = eye.minus(at);
         let distance = offset.length();
-        if let Some((before, was)) = last {
+        // The Mech itself follows a drop of up to a metre in one tick: the
+        // camera stays where it is, and the distance changes by the Mech's
+        // step, not by the camera's.
+        if let Some((before, was, stood)) = last
+            && (at.y - stood).abs() < 50.0
+        {
             let change = distance - was;
             let step = offset.minus(before).length();
             if step > 300.0 && std::env::var_os("MERCS_CHASE_TRACE").is_some() {
@@ -74,7 +79,7 @@ fn fly(runtime: &MissionRuntime, extent: f32, poses: &[Pose], every: usize) -> (
                 heading = now;
             }
         }
-        last = Some((offset, distance));
+        last = Some((offset, distance, at.y));
         out.frames += 1;
         out.nearest = out.nearest.min(distance);
         out.mean += distance;

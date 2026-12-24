@@ -1495,9 +1495,15 @@ mod preview_studio_tests {
             ((i % lane[2] as usize) as u32, (i / lane[2] as usize) as u32)
         };
         let on = at(wanted);
+        // Between the section cards, which stand 200 wide over the lane's
+        // two sides, each a button as a whole.
         let off = (0..ids.len())
-            .find(|i| ids[*i] >= 8)
             .map(|i| ((i % lane[2] as usize) as u32, (i / lane[2] as usize) as u32))
+            .find(|(x, y)| {
+                ids[(y * lane[2] + x) as usize] >= 8
+                    && (220..lane[2] - 220).contains(x)
+                    && (40..lane[3] - 40).contains(y)
+            })
             .expect("a pixel off the Mech");
         let scale = host.context().pixels_per_point();
         let click = |host: &mut ui::UiHost, pixel: (u32, u32)| {

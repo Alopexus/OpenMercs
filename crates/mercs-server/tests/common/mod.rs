@@ -1,7 +1,7 @@
 //! What the server's archive tests that hold a fight as it was measured
 //! share (each test file takes it with `mod common;`).
 
-use mercs_campaign::ruleset::{AiGroupFire, Ruleset};
+use mercs_campaign::ruleset::{AiGroupFire, RangeFalloff, Ruleset};
 
 /// **The fight's rules as when these tests were measured.** A test that
 /// counts what a fight produces (a lock's hits, the impacts a pool had room
@@ -18,10 +18,17 @@ use mercs_campaign::ruleset::{AiGroupFire, Ruleset};
 ///   for one impact the client's copy has room for (68 impacts asked for
 ///   against 67, 2026-12-07). `RULE` 119's own evidence is `mercs-session`'s
 ///   `path_keep_off` tests.
+/// - `range_falloff = Whole` (`RULE` 160, ADR 0334): a shot past its weapon's
+///   listed range does its whole damage, as before the rule. Under the rule
+///   bet1scn1's Mechs lose their parts at other moments, and single player's
+///   full pool drops one of a pilot's impacts the client's copy has room for
+///   (71 asked for against 70, 2026-12-24). `RULE` 160's own evidence is
+///   `mercs-sim`'s `range_falloff` tests.
 ///
 /// Each test adds what is its own on top (`lock.rs` pins the seeker `RULE`
 /// 111 changed, for Enhanced).
 pub fn fight_rules_as_measured(mut ruleset: Ruleset) -> Ruleset {
     ruleset.rules.ai_group_fire = AiGroupFire::Cursor;
+    ruleset.rules.range_falloff = RangeFalloff::Whole;
     ruleset
 }

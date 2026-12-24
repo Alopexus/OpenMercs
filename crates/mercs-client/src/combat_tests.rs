@@ -572,6 +572,7 @@ fn combat_live_section_losses_save_repair_atomically_and_relaunch() {
             .iter()
             .any(|w| w.equipment_code == u32::from(weapon))
     );
+    shell.select_offer(0);
     review_briefing(&mut shell, &archive);
     assert!(matches!(shell.launch(), Effect::Launch(_)));
     // This fixture tests terminal-return customisation. The separate deployment
@@ -2254,6 +2255,7 @@ fn campaign_launch_preserves_startup_and_first_landing_for_player_and_lance() {
             wings.next().unwrap().attributes = attributes;
         }
     }
+    shell.select_offer(0);
     review_briefing(&mut shell, &archive);
     let Effect::Launch(launch) = shell.launch() else {
         panic!("career must launch");
@@ -2413,6 +2415,7 @@ fn campaign_lance_joins_the_player_groups_formation() {
     shell.found_company(&archive);
     shell.finish_cinematic();
     stand_up_a_lance(&mut shell);
+    shell.select_offer(0);
     review_briefing(&mut shell, &archive);
     let Effect::Launch(full) = shell.launch() else {
         panic!("career must launch");
@@ -3030,6 +3033,7 @@ fn a_restarted_contract_settles_as_the_same_result_from_a_fresh_launch() {
         shell.form.player_name = "Kell".into();
         shell.found_company(&archive);
         shell.finish_cinematic();
+        shell.select_offer(0);
         review_briefing(&mut shell, &archive);
         let Effect::Launch(launch) = shell.launch() else {
             panic!("a launch: {:?}", shell.notice);
