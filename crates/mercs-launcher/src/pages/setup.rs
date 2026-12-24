@@ -1,4 +1,6 @@
-//! Standalone first-run and moved-media recovery. The client does all validation.
+//! Standalone first-run and moved-media recovery (ADR 0341). What the player
+//! gives is looked at and copied here (`finder`); the client does the
+//! validation of the folder it is then played from.
 use super::*;
 
 #[derive(PartialEq, Clone, Copy)]
@@ -39,8 +41,12 @@ impl Pages {
         if let Some(first) = self.waits() {
             self.notice = first.into();
         } else if self.setup.is_none() {
-            self.original = self.media.archive.display().to_string();
+            self.original.clear();
             self.previous_media = Some(std::mem::take(&mut self.media));
+            self.finder.halt();
+            self.finder.trouble = None;
+            self.finder.copied = false;
+            self.finder.details = false;
             self.setup = Some(Stage::Folder);
             self.page = Page::Files;
             self.focus = true;
@@ -53,6 +59,8 @@ impl Pages {
         self.media = media;
         self.focus = true;
         match self.setup {
+            // Nothing where the client looks: the launcher looks further.
+            Some(Stage::Search) if !self.media.usable => self.look_around(false),
             Some(Stage::Search) => self.setup = Some(Stage::Folder),
             Some(Stage::Folder) if self.remember && self.media.usable => {
                 self.previous_media = None;
@@ -70,6 +78,7 @@ impl Pages {
     }
 
     fn return_to_home(&mut self) {
+        self.finder.halt();
         if let Some(old) = self.previous_media.take() {
             self.media = old;
             self.original = self.media.archive.display().to_string();
@@ -92,43 +101,6 @@ impl Pages {
                 }
                 Err(e) => self.notice = e,
             }
-        }
-    }
-
-    fn locations(&self, ui: &mut Ui) {
-        let mut places = vec![self.install.root.display().to_string()];
-        if let Some(parent) = self.install.root.parent() {
-            places.push(parent.display().to_string());
-        }
-        // The search's own folders (`install::candidates`): under each
-        // drive on Windows, under each Wine prefix's C: drive elsewhere.
-        for name in [
-            r"Program Files\Activision\Mercenaries Titanium",
-            r"Program Files (x86)\Activision\Mercenaries Titanium",
-            r"Activision\Mercenaries Titanium",
-            r"Games\Mercenaries Titanium",
-            "MERCS",
-        ] {
-            places.push(if cfg!(windows) {
-                format!(r"<drive>:\{name}")
-            } else {
-                format!("<Wine C:>/{}", name.replace('\\', "/"))
-            });
-        }
-        ui.spacing_mut().item_spacing = vec2(16., 0.);
-        for row in places.chunks(2) {
-            ui.columns(2, |cols| {
-                for (col, name) in cols.iter_mut().zip(row) {
-                    col.label(
-                        RichText::new(middle(name, 53))
-                            .monospace()
-                            .size(11.)
-                            .line_height(Some(17.))
-                            .color(MUTED),
-                    )
-                    .on_hover_text(name);
-                }
-            });
         }
     }
 
@@ -195,123 +167,173 @@ impl Pages {
     }
 
     fn check_source(&mut self) {
-        let path = match crate::absolute(self.original.trim()) {
-            Ok(path) => path,
-            Err(e) => {
-                self.notice = e;
-                return;
-            }
-        };
-        self.notice.clear();
-        if crate::disc::image(&path) && !path.is_dir() {
-            let install = self.install.clone();
-            self.remember = false;
-            self.finding = true;
-            self.job = Some(background(move || {
-                let dir = crate::disc::import(&path)?;
-                install.ask(Request::Find(Some(dir)))
-            }));
-        } else {
-            self.request(Request::Find(Some(path)));
+        let typed = self.original.trim().trim_matches('"');
+        if typed.is_empty() {
+            return;
+        }
+        match crate::absolute(typed) {
+            Ok(path) => self.give(path),
+            Err(e) => self.notice = e,
         }
     }
 
+    /// The page where a copy is chosen: what came of the last choice, what the
+    /// search found, then the one button and what it takes.
     fn folder(&mut self, ui: &mut Ui, compact: bool) {
-        let report = !self.media.checks.is_empty();
-        if !report {
+        if self.media.usable {
+            return self.ready(ui, compact);
+        }
+        let trouble = self.finder.trouble.is_some();
+        let finds = !trouble && !self.finder.findings.finds.is_empty();
+        if trouble {
+            self.trouble_card(ui);
+            ui.add_space(6.);
+        } else if finds {
+            self.find_cards(ui);
+            section(ui, "SOMETHING ELSE");
+        } else {
             reading(
                 ui,
-                "OpenMercs plays MechWarrior 2: Mercenaries from your own copy of the game and ships none of its files. Choose the folder holding MW2.PRJ to read it in place, or select an ISO or MDF to import its game files.",
+                "OpenMercs needs your own copy of MechWarrior 2: Mercenaries, and reads it by itself. The original’s installer is not needed. Choose the CD, a disc image or a folder.",
             );
             if let Some(old) = &self.previous_media
                 && !old.usable
+                && !old.archive.as_os_str().is_empty()
             {
                 ui.colored_label(
                     BAD,
                     format!(
-                        "Could not verify the original game at {}.",
-                        middle(&old.archive.display().to_string(), 75)
+                        "Your game was here, and cannot be used from there now: {}",
+                        middle(&old.archive.display().to_string(), 60)
                     ),
                 );
             }
-            ui.add_space(10.);
-        }
-        let zone = if report {
-            egui::Frame::NONE
-        } else {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(20, 18))
-                .corner_radius(6)
-                .fill(AMBER.gamma_multiply(0.03))
-                .stroke((1., AMBER.gamma_multiply(0.55)))
-        };
-        zone.show(ui, |ui| {
-            if !report {
-                section(ui, "THE GAME’S FOLDER");
-            }
-            ui.horizontal(|ui| {
-                let image = crate::disc::image(Path::new(self.original.trim()));
-                ui.spacing_mut().item_spacing.x = 8.;
-                let edit = ui.add(field(
-                    &mut self.original,
-                    "Paste its path, BROWSE for it, or drop the folder here",
-                    ui.available_width() - 294.,
-                ));
-                if self.focus && !self.media.usable && ui.is_enabled() {
-                    edit.request_focus();
-                    self.focus = false;
-                }
-                if ui
-                    .add(secondary("BROWSE", 85.).min_size(vec2(85., 44.)))
-                    .clicked()
-                {
-                    self.browse(&self.original.clone());
-                }
-                if ui
-                    .add(secondary("ISO / MDF", 92.).min_size(vec2(92., 44.)))
-                    .clicked()
-                {
-                    self.dialog = Some((Page::Files, folder_dialog::choose_disc(self.owner)));
-                }
-                let action = if image { "IMPORT" } else { "CHECK" };
-                if ui.add(secondary(action, 85.).min_size(vec2(85., 44.))).clicked()
-                    || edit.lost_focus()
-                        && ui.is_enabled()
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                {
-                    self.check_source();
-                }
-            });
-            if crate::disc::image(Path::new(self.original.trim())) {
-                ui.label("Import copies supported game files to local app data (up to 320 MiB). No installer or CD audio. Continue selects the copy.");
-            } else if !report {
-                ui.label(
-                    RichText::new(
-                        "CONTINUE becomes available after the game files pass verification.",
-                    )
-                    .monospace()
-                    .size(11.)
-                    .color(MUTED),
+            if self.finder.looked && self.finder.findings.near.is_empty() {
+                ui.colored_label(
+                    AMBER,
+                    "No copy was found in the usual places. It can still be anywhere else.",
                 );
             }
-        });
-        ui.add_space(if compact { 6. } else { 14. });
-        if report {
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.;
-                self.media_rows(ui, compact);
+        }
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(20, if compact { 12 } else { 18 }))
+            .corner_radius(6)
+            .fill(AMBER.gamma_multiply(0.03))
+            .stroke((1., AMBER.gamma_multiply(0.55)))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                // A failure's own help stands on its card.
+                let help = (!trouble).then_some(crate::trouble::START);
+                self.find_buttons(ui, help, !finds);
+                ui.label(
+                    RichText::new(
+                        "Or drop the CD, the image or the folder anywhere on this window. SEARCH FOR ME looks in the usual places.",
+                    )
+                    .size(15.)
+                    .color(BODY),
+                );
             });
-            let note = if self.media.usable && self.original == self.media.archive.to_string_lossy()
+        if !trouble {
+            self.near_rows(ui);
+        }
+        if !trouble && !finds {
+            section(ui, "WHICH EDITION WORKS");
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = 20.;
+                for (tone, name, state) in [
+                    (
+                        GOOD,
+                        "Titanium Edition, 1998",
+                        "Everything works. The disc is called TITAN_MERCS.",
+                    ),
+                    (
+                        AMBER,
+                        "3Dfx and early Windows editions",
+                        "Playable as a preview. Some graphics are missing.",
+                    ),
+                    (
+                        BAD,
+                        "First release, 1996, for DOS",
+                        "Cannot be played. The disc is called MERCENARIES.",
+                    ),
+                ] {
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(vec2(8., 20.), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 4., tone);
+                        let (at, _) = ui.allocate_exact_size(vec2(232., 20.), egui::Sense::hover());
+                        ui.painter().text(
+                            at.left_center(),
+                            egui::Align2::LEFT_CENTER,
+                            name,
+                            egui::FontId::proportional(15.),
+                            TEXT,
+                        );
+                        ui.label(RichText::new(state).size(14.).color(MUTED));
+                    });
+                }
+            });
+        }
+        ui.horizontal(|ui| {
+            let edit = ui.add(field(
+                &mut self.original,
+                "Or paste the path of the image or folder here",
+                ui.available_width() - 100.,
+            ));
+            if ui
+                .add(secondary("CHECK", 85.).min_size(vec2(85., 44.)))
+                .clicked()
+                || edit.lost_focus()
+                    && ui.is_enabled()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
-                "CONTINUE remembers this folder. Missing optional files do not prevent play."
-            } else {
-                "Resolve the file errors above and check the selected copy again."
-            };
-            ui.label(RichText::new(note).monospace().size(12.).color(MUTED));
-        } else if self.previous_media.is_none() {
-            section(ui, "USUAL INSTALL LOCATIONS");
-            ui.scope(|ui| self.locations(ui));
+                self.check_source();
+            }
+        });
+        if !trouble && !finds {
             ui.label(RichText::new("If you do not own the game, OpenMercs cannot play. It contains none of the original missions, Mechs or sounds.").color(MUTED).size(14.));
+        }
+    }
+
+    /// The moving line under a page that waits for something.
+    fn moving(ui: &mut Ui) {
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 6.), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, 3, Color::from_white_alpha(20));
+        let offset = ui.input(|i| (i.time / 1.2).fract() as f32);
+        let mut segment = rect;
+        segment.set_left(rect.left() + rect.width() * 0.72 * offset);
+        segment.set_width(rect.width() * 0.28);
+        ui.painter().rect_filled(segment, 3, AMBER);
+    }
+
+    /// A search, or a choice being looked at and copied.
+    fn at_work(&mut self, ui: &mut Ui) {
+        ui.add_space(10.);
+        Self::moving(ui);
+        ui.label(
+            RichText::new(if self.finder.at.is_empty() {
+                "…"
+            } else {
+                &self.finder.at
+            })
+            .monospace()
+            .size(12.)
+            .color(MUTED),
+        );
+        ui.add_space(8.);
+        if self.finder.searching {
+            reading(
+                ui,
+                "OpenMercs looks in the CD drives, the folders the old installer used, and your Downloads, Desktop and Documents. Nowhere else.",
+            );
+            ui.add_space(4.);
+            if ui
+                .add(secondary("STOP LOOKING", 140.).min_size(vec2(140., 44.)))
+                .clicked()
+            {
+                self.finder.enough();
+            }
         }
     }
 
@@ -414,24 +436,36 @@ impl Pages {
             .image(self.logo.id(), logo, wordmark_uv(), Color::WHITE);
         ui.add_space(if compact { 4. } else { 21. });
         let title = match stage {
-            Stage::Search => "LOOKING FOR THE ORIGINAL GAME",
-            Stage::Folder => "OPENMERCS NEEDS THE ORIGINAL GAME",
+            _ if self.finder.searching => "LOOKING FOR YOUR GAME",
+            Stage::Search => "LOOKING FOR YOUR GAME",
+            Stage::Folder if self.finder.working() => "OPENING YOUR GAME",
+            Stage::Folder if self.media.usable && self.finder.copied => "YOUR GAME IS READY",
+            Stage::Folder if self.media.usable => "IS THIS YOUR GAME?",
+            Stage::Folder
+                if self
+                    .finder
+                    .trouble
+                    .as_ref()
+                    .is_some_and(|(_, t)| t.kind.passes()) =>
+            {
+                "THAT DID NOT WORK"
+            }
+            Stage::Folder if self.finder.trouble.is_some() => "NOT THIS ONE",
+            Stage::Folder if self.finder.findings.finds.len() == 1 => "IS THIS IT?",
+            Stage::Folder if self.finder.findings.finds.len() > 1 => "WHICH ONE IS IT?",
+            Stage::Folder => "YOU DO NOT NEED TO INSTALL THE ORIGINAL",
             Stage::Music => "CHOOSE YOUR SOUNDTRACK",
         };
         ui.label(text(title, 34.).line_height(Some(36.)).color(Color::WHITE));
-        if looking {
-            reading(ui, "Checking the usual places on this computer.");
-            ui.add_space(10.);
-            let (rect, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 6.), egui::Sense::hover());
-            ui.painter()
-                .rect_filled(rect, 3, Color::from_white_alpha(20));
-            let offset = ui.input(|i| (i.time / 1.2).fract() as f32);
-            let mut segment = rect;
-            segment.set_left(rect.left() + rect.width() * 0.72 * offset);
-            segment.set_width(rect.width() * 0.28);
-            ui.painter().rect_filled(segment, 3, AMBER);
-            self.locations(ui);
+        ui.add_space(4.);
+        if looking || self.finder.working() {
+            if looking {
+                reading(
+                    ui,
+                    "You do not need to install the original. If you have its CD or a disc image, drop it here at any time.",
+                );
+            }
+            self.at_work(ui);
         } else {
             ui.add_enabled_ui(!self.busy() && self.dialog.is_none(), |ui| {
                 if music {
@@ -448,9 +482,9 @@ impl Pages {
                 }
             });
             if self.dialog.is_some() {
-                ui.colored_label(BRIGHT, "Choose the source in the window that opened.");
+                ui.colored_label(BRIGHT, "Choose it in the window that opened. For a CD or a folder: open it, then press the button there.");
             } else if self.busy() {
-                ui.colored_label(BRIGHT, "Checking the selected files…");
+                ui.colored_label(BRIGHT, "One moment…");
             }
         }
         if !self.notice.is_empty() {
@@ -497,9 +531,7 @@ impl Pages {
                 let enabled = !self.busy() && self.dialog.is_none();
                 let valid = match stage {
                     Stage::Search => false,
-                    Stage::Folder => {
-                        self.media.usable && self.original == self.media.archive.to_string_lossy()
-                    }
+                    Stage::Folder => self.media.usable,
                     Stage::Music => {
                         self.pending_track == Track::Remade
                             || self.state.originals.as_deref() == Some(Path::new(&self.music))
@@ -511,7 +543,7 @@ impl Pages {
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
                 let back = footer.add_enabled(
-                    looking || enabled,
+                    looking || enabled || self.finder.working(),
                     secondary(if self.first_run { "QUIT" } else { "BACK" }, 73.),
                 );
                 let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
@@ -519,7 +551,10 @@ impl Pages {
                     back.request_focus();
                     self.focus = false;
                 }
-                if back.clicked() || escape && (looking || enabled && !self.first_run) {
+                let escape = escape && self.finder.help.is_none();
+                if back.clicked()
+                    || escape && (looking || (enabled || self.finder.working()) && !self.first_run)
+                {
                     if self.first_run {
                         self.quit = true;
                     } else {
@@ -548,6 +583,7 @@ impl Pages {
                     }
                     if next.clicked() {
                         self.notice.clear();
+                        self.finder.findings = Default::default();
                         if music {
                             self.finish_setup();
                         } else {
@@ -556,6 +592,7 @@ impl Pages {
                     }
                 });
             });
+        self.help(ctx);
         focus_ring(ctx);
     }
 }
@@ -582,9 +619,11 @@ mod tests {
                 .map(|r| r.rect)
         };
         assert!(frame(&mut host, &mut pages).unwrap().left() < 100.);
-        pages.checked(Media::default());
-        let field = frame(&mut host, &mut pages).unwrap();
-        assert!(field.width() > 420. && field.right() < 680., "{field:?}");
+        // The client found nothing: the launcher's own look, here at nothing.
+        pages.setup = Some(Stage::Folder);
+        pages.focus = true;
+        let find = frame(&mut host, &mut pages).unwrap();
+        assert_eq!(find.size(), vec2(208., 44.), "FIND MY GAME has the focus");
         let checked = || Media {
             usable: true,
             tested: true,
@@ -611,6 +650,6 @@ mod tests {
         host.push_key(egui::Key::Enter);
         frame(&mut host, &mut pages);
         assert!(pages.setup == Some(Stage::Folder));
-        assert_eq!(pages.original, file.display().to_string());
+        assert!(pages.original.is_empty() && pages.previous_media.is_some());
     }
 }

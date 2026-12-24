@@ -7,7 +7,7 @@ Linux on x86_64 is a deployment target beside Windows, macOS and Android. It use
 - A 64-bit x86 system with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora, Arch, SteamOS 3 and what follows them. Systems built on musl are not supported.
 - A Vulkan graphics driver. Without one the menus draw in software; missions have not been tried that way.
 - The libraries every desktop carries: ALSA (`libasound.so.2`), udev (`libudev.so.1`), and either the Wayland client library or X11 with `libxkbcommon-x11`.
-- `/usr/bin/curl` for updates. A fresh Ubuntu desktop has none: the setup says so, and so does an update check. `zenity` or `kdialog` for the BROWSE buttons; pasting a path works without them.
+- `/usr/bin/curl` for updates. A fresh Ubuntu desktop has none: the setup says so, and so does an update check. `zenity` or `kdialog` for FIND MY GAME and the BROWSE buttons; pasting a path works without them.
 
 The setup names anything it cannot find and installs regardless.
 

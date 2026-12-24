@@ -110,7 +110,7 @@ libraries() {
     fi
     [ -x /usr/bin/curl ] || note "updates are fetched with /usr/bin/curl, which is missing"
     command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1 ||
-        note "the BROWSE buttons need zenity or kdialog; pasting a folder's path works without them"
+        note "FIND MY GAME and BROWSE need zenity or kdialog; dropping a file or folder on the window, or pasting its path, works without them"
 }
 
 # A private, runnable copy of the verifier: a download keeps no executable

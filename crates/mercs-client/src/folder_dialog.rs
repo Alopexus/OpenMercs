@@ -45,7 +45,8 @@ pub fn choose_zip(owner: Option<isize>, start: Option<&Path>) -> Receiver<Chosen
 enum Kind {
     Folder,
     Zip,
-    Disc,
+    /// The original game: a disc image, or the folder or drive that is open.
+    Game,
     /// A saved Mech design (`.omd`), for the working copy's IMPORT.
     Design,
 }
@@ -55,7 +56,7 @@ impl Kind {
     #[cfg_attr(not(windows), allow(dead_code))]
     fn named(self) -> &'static str {
         match self {
-            Self::Disc => "Disc image",
+            Self::Game => "Disc images and game files",
             Self::Design => "OpenMercs design",
             _ => "ADDONS ZIP",
         }
@@ -64,7 +65,9 @@ impl Kind {
     #[cfg_attr(not(windows), allow(dead_code))]
     fn pattern(self) -> &'static str {
         match self {
-            Self::Disc => "*.iso;*.mdf",
+            Self::Game => {
+                "*.iso;*.bin;*.img;*.mdf;*.cdr;*.cue;*.ccd;*.mds;*.nrg;*.prj;*.zip;*.7z;*.rar"
+            }
             Self::Design => "*.omd",
             _ => "*.zip",
         }
@@ -73,7 +76,8 @@ impl Kind {
     #[cfg_attr(windows, allow(dead_code))]
     fn globs(self) -> &'static str {
         match self {
-            Self::Disc => "*.iso *.ISO *.mdf *.MDF",
+            // Every file: one in the game's folder stands for the folder.
+            Self::Game => "*",
             Self::Design => "*.omd *.OMD",
             _ => "*.zip *.ZIP",
         }
@@ -87,9 +91,38 @@ pub fn choose_design(owner: Option<isize>, start: Option<&Path>) -> Receiver<Cho
     pick(owner, "Import a design", start, Kind::Design)
 }
 
+/// **The original game, whatever form it has** (ADR 0341): the answer is
+/// [`Chosen::Folder`] with an image's path, or with the folder or drive.
+///
+/// No system has a dialog for both, so Explorer's is asked for a file and its
+/// name box filled with [`THIS_FOLDER`]: a player who opens the CD or the
+/// folder and presses the button without choosing a file has chosen that
+/// folder. On a Mac the panel itself takes both. Elsewhere any file in the
+/// folder stands for it, and the title says so.
 #[allow(dead_code)]
-pub fn choose_disc(owner: Option<isize>) -> Receiver<Chosen> {
-    pick(owner, "Choose a Mercenaries ISO or MDF", None, Kind::Disc)
+pub fn choose_game(owner: Option<isize>, start: Option<&Path>) -> Receiver<Chosen> {
+    let title = if cfg!(any(windows, target_os = "macos")) {
+        "Choose the disc image, or open the CD or the folder"
+    } else {
+        "Choose the disc image, or any file on the CD or in the game's folder"
+    };
+    pick(owner, title, start, Kind::Game)
+}
+
+/// What stands in the name box while no file is chosen.
+#[cfg_attr(not(windows), allow(dead_code))]
+const THIS_FOLDER: &str = "Use this folder";
+
+/// The folder meant, where the dialog came back with no file of its own.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn meant(path: PathBuf) -> PathBuf {
+    let blank = path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with(THIS_FOLDER));
+    match path.parent() {
+        Some(folder) if blank && !path.exists() => folder.to_path_buf(),
+        _ => path,
+    }
 }
 
 fn pick(owner: Option<isize>, title: &str, start: Option<&Path>, kind: Kind) -> Receiver<Chosen> {
@@ -149,7 +182,9 @@ mod imp {
     const CLSCTX_INPROC_SERVER: u32 = 0x1;
     const FOS_PICKFOLDERS: u32 = 0x20;
     const FOS_FORCEFILESYSTEM: u32 = 0x40;
+    const FOS_NOVALIDATE: u32 = 0x100;
     const FOS_PATHMUSTEXIST: u32 = 0x800;
+    const FOS_FILEMUSTEXIST: u32 = 0x1000;
     const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
     /// `HRESULT_FROM_WIN32(ERROR_CANCELLED)`, what `Show` says when the
     /// player closes the dialog.
@@ -185,7 +220,9 @@ mod imp {
     const SET_OPTIONS: usize = 9;
     const GET_OPTIONS: usize = 10;
     const SET_FOLDER: usize = 12;
+    const SET_FILE_NAME: usize = 15;
     const SET_TITLE: usize = 17;
+    const SET_OK_LABEL: usize = 18;
     const GET_RESULT: usize = 20;
     /// IShellItem's GetDisplayName: IUnknown's three, BindToHandler,
     /// GetParent, then this.
@@ -281,16 +318,21 @@ mod imp {
             let mut options = 0;
             let get_options: GetOptions = dialog.slot(GET_OPTIONS);
             get_options(dialog.0, &mut options);
+            if kind == Kind::Game {
+                // On from the start in this dialog, it would refuse the name
+                // that stands for the folder.
+                options &= !FOS_FILEMUSTEXIST;
+            }
             let set_options: Options = dialog.slot(SET_OPTIONS);
             let result = set_options(
                 dialog.0,
                 options
                     | FOS_FORCEFILESYSTEM
                     | FOS_PATHMUSTEXIST
-                    | if kind != Kind::Folder {
-                        0x1000 /* FOS_FILEMUSTEXIST */
-                    } else {
-                        FOS_PICKFOLDERS
+                    | match kind {
+                        Kind::Folder => FOS_PICKFOLDERS,
+                        Kind::Game => FOS_NOVALIDATE,
+                        _ => FOS_FILEMUSTEXIST,
                     },
             );
             if result < 0 {
@@ -304,15 +346,24 @@ mod imp {
             }
             let name = wide(std::ffi::OsStr::new(kind.named()));
             let spec = wide(std::ffi::OsStr::new(kind.pattern()));
-            let filter = Filter {
-                name: name.as_ptr(),
-                spec: spec.as_ptr(),
-            };
+            // A wrongly named image is one too.
+            let every = [wide("All files".as_ref()), wide("*.*".as_ref())];
+            let filters = [
+                Filter {
+                    name: name.as_ptr(),
+                    spec: spec.as_ptr(),
+                },
+                Filter {
+                    name: every[0].as_ptr(),
+                    spec: every[1].as_ptr(),
+                },
+            ];
             if kind != Kind::Folder {
                 // IFileDialog::SetFileTypes follows IModalWindow::Show.
                 let types: unsafe extern "system" fn(*mut c_void, u32, *const Filter) -> i32 =
                     dialog.slot(4);
-                let result = types(dialog.0, 1, &filter);
+                let count = if kind == Kind::Game { 2 } else { 1 };
+                let result = types(dialog.0, count, filters.as_ptr());
                 if result < 0 {
                     return failed("setting file filter", result);
                 }
@@ -320,6 +371,15 @@ mod imp {
             let title = wide(std::ffi::OsStr::new(title));
             let set_title: SetTitle = dialog.slot(SET_TITLE);
             set_title(dialog.0, title.as_ptr());
+            if kind == Kind::Game {
+                // Explorer copies both.
+                let blank = wide(super::THIS_FOLDER.as_ref());
+                let set_name: SetTitle = dialog.slot(SET_FILE_NAME);
+                set_name(dialog.0, blank.as_ptr());
+                let choose = wide("Choose".as_ref());
+                let set_label: SetTitle = dialog.slot(SET_OK_LABEL);
+                set_label(dialog.0, choose.as_ptr());
+            }
             if let Some(start) = start {
                 let path = wide(start.as_os_str());
                 let mut item = std::ptr::null_mut();
@@ -360,7 +420,12 @@ mod imp {
             let length = (0..).take_while(|&i| *name.add(i) != 0).count();
             let path = std::ffi::OsString::from_wide(std::slice::from_raw_parts(name, length));
             CoTaskMemFree(name.cast());
-            Chosen::Folder(PathBuf::from(path))
+            let path = PathBuf::from(path);
+            Chosen::Folder(if kind == Kind::Game {
+                super::meant(path)
+            } else {
+                path
+            })
         }
     }
 }
@@ -388,6 +453,10 @@ mod imp {
                     } else {
                         Chosen::Folder(PathBuf::from(path))
                     };
+                }
+                // The Mac's panel did not run: its older dialog follows.
+                Ok(_) if program == "osascript" && kind == Kind::Game && tried.is_empty() => {
+                    tried.push(program);
                 }
                 // Ran, and the player closed it.
                 Ok(_) => return Chosen::Cancelled,
@@ -427,6 +496,22 @@ mod imp {
             script.push(')');
             let mut command = Command::new("osascript");
             command.arg("-e").arg(script);
+            if kind == Kind::Game {
+                // AppleScript has a dialog for files and one for folders. The
+                // panel under both takes either. Nothing printed is a cancel.
+                let mut panel = Command::new("osascript");
+                panel.args(["-l", "JavaScript", "-e"]).arg(format!(
+                    "ObjC.import('AppKit'); \
+                     $.NSApplication.sharedApplication.setActivationPolicy(1); \
+                     $.NSApplication.sharedApplication.activateIgnoringOtherApps(true); \
+                     var p = $.NSOpenPanel.openPanel; \
+                     p.canChooseFiles = true; p.canChooseDirectories = true; \
+                     p.message = $(\"{}\"); \
+                     p.runModal == 1 ? ObjC.unwrap(p.URL.path) : ''",
+                    quoted(title)
+                ));
+                return vec![panel, command];
+            }
             return vec![command];
         }
         let mut zenity = Command::new("zenity");
@@ -455,5 +540,62 @@ mod imp {
             kdialog.arg(kind.globs());
         }
         vec![zenity, kdialog]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **A folder left open is the folder**, a drive's root too, and a file
+    /// that is there is itself, whatever it is called.
+    #[test]
+    fn the_name_box_untouched_means_the_folder() {
+        let dir = std::env::temp_dir().join(format!("mercs-dialog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(meant(dir.join(THIS_FOLDER)), dir);
+        assert_eq!(meant(dir.join("Mercs.iso")), dir.join("Mercs.iso"));
+        let odd = dir.join(THIS_FOLDER);
+        std::fs::write(&odd, b"x").unwrap();
+        assert_eq!(meant(odd.clone()), odd);
+        std::fs::remove_dir_all(&dir).unwrap();
+        if cfg!(windows) {
+            assert_eq!(meant(r"E:\Use this folder".into()), Path::new(r"E:\"));
+        }
+    }
+
+    /// **The real dialog, its button pressed with nothing chosen**, gives the
+    /// folder it was opened in. It draws a window, so it is run by name, on a
+    /// desktop of its own.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens the system's dialog"]
+    fn the_real_dialog_gives_the_open_folder() {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn FindWindowW(class: *const u16, name: *const u16) -> isize;
+            fn PostMessageW(window: isize, message: u32, word: usize, long: isize) -> i32;
+        }
+        let dir = std::env::temp_dir().canonicalize().unwrap();
+        let dir = PathBuf::from(dir.to_string_lossy().trim_start_matches(r"\\?\"));
+        let answer = choose_game(None, Some(&dir));
+        let title: Vec<u16> = "Choose the disc image, or open the CD or the folder\0"
+            .encode_utf16()
+            .collect();
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            // SAFETY: a string alive through the call; 0x111 is WM_COMMAND, 1 OK.
+            unsafe {
+                let window = FindWindowW(std::ptr::null(), title.as_ptr());
+                if window != 0 {
+                    PostMessageW(window, 0x111, 1, 0);
+                }
+            }
+            if let Ok(chosen) = answer.try_recv() {
+                assert_eq!(chosen, Chosen::Folder(dir));
+                return;
+            }
+        }
+        panic!("the dialog did not answer");
     }
 }

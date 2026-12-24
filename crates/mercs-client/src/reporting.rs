@@ -648,6 +648,13 @@ fn settings_files() -> Vec<(&'static str, Option<PathBuf>)> {
         ("graphics.json", crate::graphics_settings::path()),
         ("controls.json", crate::pad_bindings::path()),
         ("install.json", crate::install::remembered_file()),
+        // What the launcher's look for the original game came to (ADR 0341).
+        (
+            "game-search.log",
+            crate::machine::path()
+                .ok()
+                .map(|file| file.with_file_name("game-search.log")),
+        ),
     ]
 }
 

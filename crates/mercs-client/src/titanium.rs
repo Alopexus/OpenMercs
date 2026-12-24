@@ -10,6 +10,17 @@ pub fn quadrilogy(name: &str, bytes: &[u8]) -> bool {
         && mercs_net::identity::hex(&mercs_net::identity::sha256(bytes))
             .eq_ignore_ascii_case(QUADRILOGY_SHA256)
 }
+/// The archive's length, by which a disc's copies are told apart unread.
+#[allow(dead_code)] // the launcher's
+pub const ARCHIVE_BYTES: u64 = 51_841_737;
+/// The folders the original's installers use, under a drive's root.
+pub const INSTALL_FOLDERS: [&str; 5] = [
+    r"Program Files\Activision\Mercenaries Titanium",
+    r"Program Files (x86)\Activision\Mercenaries Titanium",
+    r"Activision\Mercenaries Titanium",
+    r"Games\Mercenaries Titanium",
+    "MERCS",
+];
 pub const FILES: &[(&str, u64, u32, &str)] = &[
     (
         "DATABASE.MW2",

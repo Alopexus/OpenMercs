@@ -46,7 +46,7 @@ pub(super) fn draw(context: &egui::Context, setup: &mut Setup) {
             ui.add_space(12.0);
             ui.label(
                 RichText::new(
-                    "OpenMercs plays MechWarrior 2: Mercenaries from your own copy of the game and ships none of its files. Tell it where the game is installed: the folder that holds MW2.PRJ. It reads the game where it is and writes nothing there.",
+                    "OpenMercs plays MechWarrior 2: Mercenaries from your own copy of the game and ships none of its files. Tell it the folder that holds MW2.PRJ. It reads the game where it is and writes nothing there. You have a CD or a disc image? Do not install it: start the OpenMercs launcher, which reads both.",
                 )
                 .font(ui::font_id(&type_ramp::BODY))
                 .color(colour(palette::TEXT_BODY)),

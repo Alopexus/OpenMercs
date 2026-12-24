@@ -7,7 +7,9 @@
 - Related: [ADR 0193](0193-what-a-game-played-draws-by-default.md) (item 1's
   defaults); [ADR 0159](0159-the-dedicated-server-in-a-window.md) (the other
   window that is a process of its own); [the census of the launcher's
-  levers](../LAUNCHER_LEVERS_CENSUS.md), whose last row this is.
+  levers](../LAUNCHER_LEVERS_CENSUS.md), whose last row this is;
+  [ADR 0341](0341-finding-the-original-game-without-its-installer.md) (the
+  launcher's own look, for discs and images too).
 
 ## Context
 

@@ -249,8 +249,7 @@ public final class Launcher extends Activity {
 
     private void showStatus(LinearLayout p) {
         if (notice.isEmpty()) return;
-        boolean error=notice.startsWith("Stopped")||notice.contains("interrupted")||notice.contains("unexpectedly")
-            || notice.contains("MW2.PRJ")||notice.contains("storage full")||notice.contains("unavailable");
+        boolean error=LauncherLayout.failed(notice);
         banner(p,notice,error?BAD:notice.startsWith("Validated")?GOOD:AMBER);
         if (page==0 && error) button(p,"Report a problem",false,()->go(6));
     }
@@ -399,10 +398,10 @@ public final class Launcher extends Activity {
                 return report;
             }));
         } else if (notice.isEmpty()) {
-            line(main,"OpenMercs plays MechWarrior 2: Mercenaries from your own copy. Choose the game folder or a ZIP of it. Keep this screen open while the files are copied.",14,WHITE);
+            line(main,"You do not need to install the original. OpenMercs needs your own copy of MechWarrior 2: Mercenaries, and reads it by itself. Choose the folder the game is in, or a ZIP of it. For a CD or a disc image, let OpenMercs on a computer read it first. Keep this screen open while the files are copied.",14,WHITE);
         }
         View folder=sourceOption(main,present?"Choose another folder":"Choose the game's folder",
-            "The folder containing MW2.PRJ",ORIGINAL);
+            "The folder the game is in, with MW2.PRJ in it",ORIGINAL);
         sourceOption(main,"Choose a ZIP","An archive of your installed game",ORIGINAL+1);
         LinearLayout storage=stack(info,false);
         if (layout.split) {

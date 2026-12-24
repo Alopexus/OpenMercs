@@ -378,7 +378,7 @@ impl Pages {
             let path = self.media.archive.display().to_string();
             ui.monospace(middle(&path, 50)).on_hover_text(path);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let change = ui.add_enabled(self.still(), secondary("CHANGE FOLDER", 140.));
+                let change = ui.add_enabled(self.still(), secondary("CHANGE", 100.));
                 entry_focus(&change);
                 if change.clicked() {
                     self.choose_folder();
@@ -392,6 +392,9 @@ impl Pages {
             ui.spacing_mut().item_spacing.y = 1.;
             self.media_rows(ui, true);
         });
+        if !self.media.usable && !self.media.archive.as_os_str().is_empty() {
+            self.unusable(ui);
+        }
         if crate::machine::paths::env_path("MERCS_PRJ").is_some() {
             ui.colored_label(AMBER, "MERCS_PRJ overrides the remembered folder.");
         }

@@ -60,8 +60,13 @@ final class Media {
 
     private long targetSpace() { return root.getUsableSpace() - 64*MIB; }
 
+    private static ZipFile opened(File zip) throws IOException {
+        try { return new ZipFile(zip); }
+        catch (ZipException e) { throw new IOException("Not a ZIP"); }
+    }
+
     void unpack(File zip) throws IOException {
-        try (ZipFile archive = new ZipFile(zip)) {
+        try (ZipFile archive = opened(zip)) {
             Enumeration<? extends ZipEntry> files = archive.entries();
             while (files.hasMoreElements()) {
                 ZipEntry e = files.nextElement();
@@ -89,7 +94,7 @@ final class Media {
                 String name = f.getName().toLowerCase(Locale.ROOT);
                 if (music ? name.matches(".*\\.(ogg|oga|flac|mp3|wav|wave|opus)") : name.equals("mw2.prj")) {
                     File candidate = music ? f.getParentFile() : f;
-                    if (match != null && !match.equals(candidate)) throw new IOException("Choose just one folder");
+                    if (match != null && !match.equals(candidate)) throw new IOException(music ? "Choose just one folder" : "Two copies of the game");
                     match = candidate;
                 }
             }

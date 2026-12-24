@@ -66,9 +66,15 @@ Download every file listed for your system on the [releases page](https://github
 
 **The first run.** The launcher opens and asks for the original game.
 
-1. Press **BROWSE** and pick the folder that holds `MW2.PRJ`, or paste its path, or drop the folder on the window. A disc image of the Titanium edition works too: the launcher copies out what the game needs.
-2. The launcher checks each file in the table of section 2.1 and says what is missing and what that costs you. It also says whether the archive is the tested edition.
-3. Choose **Use this copy**, then **PLAY**.
+You do not need to install the original. The launcher reads its CD, a disc image or a folder.
+
+1. At the first start it looks by itself: in the CD drives, in the folders the original's installer used, and in your Downloads, Desktop and Documents. Nowhere else, and **STOP LOOKING** ends it. On a Mac it leaves your own folders alone until you press **SEARCH FOR ME**.
+2. If it finds copies, it shows them with their edition, the best first. Press **USE THIS ONE**.
+3. If not, press **FIND MY GAME** and choose the disc image, or open the CD or the folder and press the button there. Or drop any of them anywhere on the window.
+4. From a CD or an image it copies what the game needs, about 160 MB, into its own folder. An installed copy is read where it is. It checks the files and says what is missing.
+5. Press **CONTINUE**, choose the soundtrack, then **PLAY**.
+
+If a copy cannot be used, the launcher says why and what to do next, and **NEED HELP?** opens [the guide](guides/finding-your-game.md) at that place.
 
 The launcher remembers the folder. Its other pages set the display, soundtrack, game rules, controls, add-ons and multiplayer, and **PLAY IN STEAMVR** starts the game in a headset. **GAME FILES** changes the folder later.
 
@@ -76,7 +82,7 @@ The launcher remembers the folder. Its other pages set the display, soundtrack, 
 
 **Messages.** Under **PLAY** the launcher can show a short message from the OpenMercs team: news, or a known fault. The × puts it away. It asks `motd.openmercs.com` when it opens. That address sees your internet address, as any website does, and the launcher sends it nothing else about you or your computer. **Show messages from the OpenMercs team on Home**, on the **UPDATES** page, turns it off.
 
-On Linux, **BROWSE** needs `zenity` or `kdialog` installed. Without one the window says so, and pasting or dropping still works.
+On Linux, **FIND MY GAME** and **BROWSE** need `zenity` or `kdialog` installed. Without one the window says so, and pasting or dropping still works.
 
 When you plug in a stick, a throttle or pedals for the first time, the game asks, over the main menu, which setup it is. Answer with the device's own trigger, or with the keyboard: Enter applies the setup shown, and Esc is "not now". If you choose "not now", it asks again at the next start; an answer is remembered in `controls.json`.
 
@@ -591,6 +597,7 @@ To keep the report to yourself, use **EXPORT LOCALLY** in the launcher, or run `
 - `system.txt`: the build, your operating system and its version, your processor and memory, your graphics card, driver and version, and what is in the zip.
 - the newest three logs and the newest five crash reports. A log lists the start's command line and every developer setting that was set in the environment.
 - `graphics.json`, `controls.json` and `install.json`. `install.json` holds the path of your game's folder.
+- `game-search.log`: the copies of the game you chose or the launcher found, with their paths, and what was wrong with those it could not use.
 
 Your Windows user name and your computer's name are replaced by `<user>` and `<computer>` in every file of the zip. The files on your disk are left as they are.
 

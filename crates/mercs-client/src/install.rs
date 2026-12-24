@@ -27,6 +27,7 @@
 //! named with what is lost without it. Nothing is ever written into the
 //! install.
 
+use crate::machine::titanium::INSTALL_FOLDERS;
 use std::path::{Path, PathBuf};
 
 /// The archive's lever: its path, which wins over what is remembered.
@@ -379,15 +380,6 @@ pub fn check(archive: &Path) -> Report {
         items,
     }
 }
-
-/// The folders the original's installers use, under a drive's root.
-const INSTALL_FOLDERS: [&str; 5] = [
-    r"Program Files\Activision\Mercenaries Titanium",
-    r"Program Files (x86)\Activision\Mercenaries Titanium",
-    r"Activision\Mercenaries Titanium",
-    r"Games\Mercenaries Titanium",
-    "MERCS",
-];
 
 /// `folder` of [`INSTALL_FOLDERS`] under `drive`. Off Windows each part is
 /// matched whatever its case, as Windows would have: a Wine drive is a

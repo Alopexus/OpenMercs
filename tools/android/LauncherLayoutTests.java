@@ -35,7 +35,11 @@ public final class LauncherLayoutTests {
         check(LauncherLayout.initialPage(false,true)==0);
         check(LauncherLayout.problem("Missing MW2.PRJ").contains("folder"));
         check(LauncherLayout.problem("Invalid MW2.PRJ").contains("Mercenaries"));
-        check(LauncherLayout.problem("File too large or storage full").contains("free space"));
+        check(LauncherLayout.problem("File too large or storage full").contains("not enough room"));
+        for (String fault : new String[]{"Missing MW2.PRJ","Invalid MW2.PRJ","Two copies of the game","Not a ZIP",
+                "File too large or storage full","Unsafe file name"})
+            check(LauncherLayout.failed(LauncherLayout.problem(fault)));
+        check(!LauncherLayout.failed("Validated private copy.") && !LauncherLayout.failed("Processed 12 MiB"));
         check(LauncherLayout.problem("Cancelled").contains("unchanged"));
         check(LauncherLayout.problem("Invalid signature").contains("Invalid signature"));
         System.out.println(passed+" Android launcher checks passed");

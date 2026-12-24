@@ -1,5 +1,6 @@
 //! Direction B desktop screens. All edits go through the game's validators.
 mod addons;
+mod finder;
 mod settings;
 mod setup;
 mod support;
@@ -336,6 +337,7 @@ pub struct Pages {
     job: Option<Job>,
     remember: bool,
     finding: bool,
+    finder: finder::Finder,
     dialog: Option<(Page, Receiver<Chosen>)>,
     update: Option<Update>,
     transfer: transfer::Transfer,
@@ -411,6 +413,7 @@ impl Pages {
             job: None,
             remember: false,
             finding: false,
+            finder: Default::default(),
             dialog: None,
             update: None,
             transfer: Default::default(),
@@ -509,6 +512,7 @@ impl Pages {
         self.textures.running()
             || self.addons.job.is_some()
             || self.job.is_some()
+            || self.finder.working()
             || self
                 .update
                 .as_ref()
@@ -639,6 +643,7 @@ impl Pages {
         // Poll the package worker even while first run requests another frame.
         let mut changed = self.poll_textures();
         changed |= self.poll_packages() || self.setup == Some(Stage::Search);
+        changed |= self.poll_finder();
         changed |= self.transfer.poll();
         if let Some(asking) = &self.asking {
             match asking.try_recv() {
@@ -715,11 +720,11 @@ impl Pages {
                     Err(e) => {
                         self.initial = false;
                         self.reviewing = false;
-                        if self.setup == Some(Stage::Search) {
-                            self.setup = Some(Stage::Folder);
-                        }
                         self.focus = true;
                         self.notice = e;
+                        if self.setup == Some(Stage::Search) {
+                            self.look_around(false);
+                        }
                     }
                 }
                 changed = true;
@@ -785,6 +790,14 @@ impl Pages {
     }
 
     pub fn dropped(&mut self, path: PathBuf) {
+        // A search or a first look must not lose what he drops meanwhile.
+        if self.setup.is_some_and(|stage| stage != Stage::Music)
+            && self.dialog.is_none()
+            && !self.running()
+        {
+            self.give(path);
+            return;
+        }
         if self.busy()
             || self.dialog.is_some()
             || self.confirmation.is_some()
@@ -806,28 +819,15 @@ impl Pages {
             }
             _ => {
                 self.choose_folder();
-                self.notice.clear();
-                self.original = path.display().to_string();
-                if !crate::disc::image(&path) || path.is_dir() {
-                    self.request(Request::Find(Some(path)));
-                }
+                self.give(path);
             }
         }
     }
 
     fn browse(&mut self, start: &str) {
-        self.dialog = Some((
-            self.page,
-            folder_dialog::choose(
-                self.owner,
-                if self.page == Page::Files {
-                    "Where is MechWarrior 2: Mercenaries installed?"
-                } else {
-                    "Choose a folder"
-                },
-                Some(Path::new(start)),
-            ),
-        ));
+        let start = Some(Path::new(start));
+        let dialog = folder_dialog::choose(self.owner, "Choose a folder", start);
+        self.dialog = Some((self.page, dialog));
     }
 
     fn play(&mut self, mode: &str) {
@@ -1130,6 +1130,7 @@ impl Pages {
             });
         ctx.data_mut(|d| d.remove::<bool>(egui::Id::new("enter-section")));
         self.modal(ctx);
+        self.help(ctx);
         focus_ring(ctx);
     }
 
@@ -1331,7 +1332,7 @@ impl Pages {
         let line = if self.initial {
             "Checking your game files…".into()
         } else if !ready {
-            "Point OpenMercs at the game’s folder again.".into()
+            "Show OpenMercs where your game is.".into()
         } else {
             format!(
                 "{:?} rules. {}.\n{:?} soundtrack.",
@@ -1833,20 +1834,61 @@ fn open_folder(path: &Path) -> Result<(), String> {
 
 /// Opens one of the project's own pages in the player's browser.
 fn open_page(url: &str) -> Result<(), String> {
-    if !news::allowed(url) {
+    // The guide's address ends with the place in it, which a message's link
+    // may not have: the part before it is held to the same rule.
+    let (page, place) = url.split_once('#').unwrap_or((url, ""));
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    if !news::allowed(page) || !place.chars().all(plain) {
         return Err("That link does not lead to OpenMercs.".into());
     }
-    #[cfg(windows)]
-    let opener = "explorer.exe";
-    #[cfg(target_os = "macos")]
-    let opener = "open";
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let opener = "xdg-open";
+    to_browser(url).map_err(|()| format!("Your browser could not be opened. The page is {url}"))
+}
+
+/// The system is asked itself: what Explorer makes of an address with a
+/// place at its end is its own affair.
+#[cfg(windows)]
+fn to_browser(url: &str) -> Result<(), ()> {
+    use std::ffi::c_void;
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            owner: *mut c_void,
+            verb: *const u16,
+            file: *const u16,
+            words: *const u16,
+            folder: *const u16,
+            show: i32,
+        ) -> isize;
+    }
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(url));
+    // SAFETY: both strings end with a zero and live through the call.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    // Up to 32 is a fault, by its own rule.
+    if result > 32 { Ok(()) } else { Err(()) }
+}
+
+#[cfg(not(windows))]
+fn to_browser(url: &str) -> Result<(), ()> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
     std::process::Command::new(opener)
         .arg(url)
         .spawn()
         .map(|_| ())
-        .map_err(|_| format!("Your browser could not be opened. The page is {url}"))
+        .map_err(|_| ())
 }
 
 fn render(install: &Install, messages: Vec<news::Message>, w: u32, h: u32) -> image::RgbaImage {
@@ -1902,6 +1944,8 @@ mod tests {
     #[test]
     fn home_and_addons_review_both_sizes() {
         use egui::{Event, Key};
+        assert!(open_page("https://openmercs.com.example/#a").is_err());
+        assert!(open_page("https://openmercs.com/guides/x#a b").is_err());
         for (w, h) in [(960, 600), (1280, 720)] {
             let mut host = crate::ui::UiHost::new();
             host.set_reference_height(h as f32);

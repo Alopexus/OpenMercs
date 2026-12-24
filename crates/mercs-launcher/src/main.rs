@@ -26,9 +26,11 @@ mod osk {
     }
 }
 mod disc;
+mod find;
 mod news;
 mod pages;
 mod runtime;
+mod trouble;
 mod window;
 
 use machine::{Preset, Reply, Request, Track};
@@ -76,17 +78,18 @@ fn run(args: Vec<String>) -> Result<i32, String> {
     let mut profile = Profile::load()?;
     let _guard = profile.lock()?;
     match action {
-        "--import-image"=>{
-            let image=absolute(args.get(1).ok_or("Choose an ISO or MDF file.")?)?;
-            let dir=disc::import(&image)?;
-            let checked=install.media(Request::Find(Some(dir)))?;
+        "--import-image" => {
+            let given = absolute(args.get(1).ok_or("Choose a disc image, a CD or a folder.")?)?;
+            let folder = found(&given)?;
+            let checked = install.media(Request::Find(Some(folder)))?;
             runtime::checked(&checked)?;
             runtime::checked(&install.media(Request::Remember(checked.archive))?)?;
             Ok(0)
         }
         "--setup" => {
             let mut words = args.iter().skip(1);
-            let given = absolute(words.next().ok_or("Expected the original game folder")?)?;
+            let given = absolute(words.next().ok_or("Expected the original game")?)?;
+            let given = found(&given)?;
             let media = install.media(Request::Find(Some(given)))?;
             runtime::checked(&media)?;
             let mut machine = profile.machine.clone();
@@ -159,8 +162,19 @@ fn run(args: Vec<String>) -> Result<i32, String> {
             let status = child.wait().map_err(|e| e.to_string())?;
             Ok(status.code().unwrap_or(1))
         }
-        _ => Err("Use --setup FOLDER, --import-image IMAGE, --check, --play, --steamvr, --version or --update.".into()),
+        _ => Err("Use --setup GAME, --import-image GAME, --check, --play, --steamvr, --version or --update.".into()),
     }
+}
+
+/// The folder to play from, whatever form of the game was named.
+fn found(given: &std::path::Path) -> Result<PathBuf, String> {
+    let go = std::sync::atomic::AtomicBool::new(false);
+    find::look(given, &go)
+        .and_then(|find| find::bring(&find, &disc::media_root()?, &go))
+        .map_err(|trouble| {
+            find::note(&trouble.line());
+            trouble.line()
+        })
 }
 
 fn absolute(s: &str) -> Result<PathBuf, String> {
