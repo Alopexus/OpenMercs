@@ -186,6 +186,8 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
                 &["mercs-master", "mercs-net", "mercs-render", "mercs-shell"],
                 &[
                     "egui",
+                    // The one common packing of a ZIP (ADR 0343).
+                    "flate2",
                     "image",
                     // Disc hashing and signed catalogue compatibility checks.
                     "ring",
