@@ -26,7 +26,7 @@ impl MissionRuntime {
             return None;
         }
         let commanded = if mech.power.running() && !mech.heat.shut_down {
-            mech.commanded_speed().abs()
+            mech.commanded_speed()
         } else {
             0.0
         };

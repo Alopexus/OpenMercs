@@ -58,6 +58,13 @@ Under `BacksOff` every AI actor that drives over the ground, whatever its chassi
    Pressed on the way round, it backs off and tries the other side.
 3. Then its orders have it back.
 
+**One that was reversing drives forward instead** (added the same day, before any release). A Mech's own unstick backs
+away by its walk cycle (`RULE` 130), for eight seconds and again; with a wall behind it, it stands pressed in reverse,
+and backing off kept it there. It drives on the way it faces for the second and a half it would have backed. Found on
+`sol1scn1`, whose third champion was held against his cave's back wall for over two minutes: he is out of the cave in
+under a minute now, and in 62 s with no way out at all. `iva1scn1`'s figures below stand (four of its starts: 2.7%
+pressed, 4 s at the longest), and the seven other scenes move by a few seconds either way.
+
 It is the legs alone, over the tick's integration, as the wreck clearance is (ADR 0036): the state, the targets, the
 aim and the fire are untouched, and it draws no random number. The wreck clearance has the right of way. Flying craft
 and emplacements are left out. The recovered avoidance, its 40 degrees and the unstick are unchanged, and no hill was

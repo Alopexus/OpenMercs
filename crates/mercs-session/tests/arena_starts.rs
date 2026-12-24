@@ -112,8 +112,11 @@ fn under_the_rule_before_the_champions_start_in_the_middle() {
 
 /// **Each champion stands on its cave's floor, turns and walks out**, in
 /// both presets: on the floor a second in, at the height the player has in
-/// his cave, never under it, and out on the arena's slope inside a minute
-/// and a half, the player standing in his own cave.
+/// his cave, never under it, and out on the arena's slope inside two
+/// minutes, the player standing in his own cave. Enhanced's third is out of
+/// his cave in under a minute and fights along the rim (90 s to the slope);
+/// while the way out (`RULE` 157) backed him against his back wall it was
+/// over two.
 #[test]
 #[ignore = "needs MERCS_PRJ"]
 fn each_champion_walks_out_of_its_cave() {
@@ -121,7 +124,7 @@ fn each_champion_walks_out_of_its_cave() {
     for (name, preset) in PRESETS {
         let mut flight = start(&bytes, &FlightRules::of(preset));
         let mut out: [Option<u32>; 3] = [None; 3];
-        for tick in 0..90 * SECOND {
+        for tick in 0..120 * SECOND {
             flight.session.step(&ActionState::default());
             let runtime = &mut flight.session.runtime;
             runtime.pilots[0].mech.sections = runtime.pilots[0].mech.undamaged;

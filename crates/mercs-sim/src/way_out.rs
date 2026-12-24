@@ -22,7 +22,8 @@
 //! **The rule** ([`WayOut::BacksOff`], Enhanced's column), for every AI
 //! actor that drives over the ground, whatever its state: one that has been
 //! told to drive for [`PRESSED_TICKS`] and made less than [`MADE`] of the way
-//! its drive commands backs straight off at full throttle for [`BACK_TICKS`],
+//! its drive commands backs straight off at full throttle for [`BACK_TICKS`]
+//! (one that was reversing drives forward instead: the wall is behind it),
 //! then drives [`Leg::Round`] on a heading turned off the one it pressed
 //! along, to the side it was already creeping to. Pressed again soon after,
 //! it goes round for longer; pressed on the way round, it tries the other
@@ -122,9 +123,11 @@ impl Way {
 
     /// **One tick**: `at` where the actor stands after the last, `heading`
     /// the way it faces, `commanded` the speed its drive asked for on the
-    /// last tick (units a tick, either way; 0 where it was not told to
-    /// drive, or cannot). Returns the leg to drive this tick.
+    /// last tick (units a tick, under 0 in reverse; 0 where it was not told
+    /// to drive, or cannot). Returns the leg to drive this tick.
     pub fn step(&mut self, tick: i32, at: Vector3, heading: f32, commanded: f32) -> Option<Leg> {
+        let reversing = commanded < 0.0;
+        let commanded = commanded.abs();
         let last = self.at.replace(at).unwrap_or(at);
         let made = (at.x - last.x).hypotenuse(at.z - last.z);
         if commanded < LEAST_COMMAND {
@@ -150,7 +153,11 @@ impl Way {
                     self.side = self.creeping(at, heading);
                 }
                 self.heading = heading;
-                self.back(tick);
+                if reversing {
+                    self.ahead(tick);
+                } else {
+                    self.back(tick);
+                }
             }
             None => {}
             Some(Leg::Back) if tick >= self.until || self.pressed >= GIVE_UP_TICKS => {
@@ -196,6 +203,15 @@ impl Way {
     fn back(&mut self, tick: i32) {
         self.pressed = 0;
         self.leg = Some(Leg::Back);
+        self.until = tick + BACK_TICKS;
+    }
+
+    /// **What holds it is behind it** (a Mech's own unstick reverses, `RULE`
+    /// 130, and backs it against a wall): it drives on the way it faces for
+    /// as long as it would have backed off.
+    fn ahead(&mut self, tick: i32) {
+        self.pressed = 0;
+        self.leg = Some(Leg::Round(self.heading.rem_euclid(360.0)));
         self.until = tick + BACK_TICKS;
     }
 
@@ -273,6 +289,25 @@ mod tests {
             assert_eq!(legs[1], Leg::Round(round));
             assert!(at.x * side > 2.0 * stood.x * side, "{at:?} {stood:?}");
         }
+    }
+
+    /// **Backed against a wall by its own unstick, it drives off it**, the
+    /// way it faces and no further back (`sol1scn1`'s third champion kept
+    /// to his cave's back wall for two minutes).
+    #[test]
+    fn reversing_into_a_wall_it_drives_forward() {
+        let mut way = Way::default();
+        let at = Vector3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let legs: Vec<_> = (0..PRESSED_TICKS + GIVE_UP_TICKS - 2)
+            .map(|tick| way.step(tick, at, 176.0, -0.5 * SPEED))
+            .collect();
+        let first = legs.iter().flatten().next();
+        assert_eq!(first, Some(&Leg::Round(176.0)));
+        assert!(!legs.contains(&Some(Leg::Back)));
     }
 
     /// **A corner that holds it on the way round turns it to the other

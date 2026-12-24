@@ -37,6 +37,11 @@ fn savannahs_wait_for_both_groups_then_approach_the_base() {
     ] {
         let mut rt = mission(&bytes, "iva1scn1", preset);
         rt.follow_relief = follow;
+        if !follow {
+            // The control stands against the hills as it did before `RULE`
+            // 157, which would drive it round them.
+            rt.way_out = mercs_sim::way_out::WayOut::Presses;
+        }
         let xs = |r: &MissionRuntime| {
             r.ai.iter()
                 .filter(|a| a.group == 4)

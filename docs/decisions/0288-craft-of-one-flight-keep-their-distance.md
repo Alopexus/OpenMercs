@@ -71,6 +71,8 @@ The client's archive tests in `spa2_spacing_tests` (the scene built as a launch 
 - `spa2_s_fighters_keep_their_distance_in_enhanced_alone`: 60,000 ticks. **Enhanced**: least distance **64.5 m**
   (tick 34,156), no tick under 60 m (12,879 before), no contact (29 before), both fly their attack table, the
   station (`spa2are1`, their group's record 1) destroyed at tick 49,866 (49,522 before), neither dies.
+  Since `RULE` 157 (2026-12-24) the scene's Mechs move otherwise and so does the fight: least 57.9 m, 110 ticks
+  under 60 m, no contact; the test allows a second under it, and never 55 m.
   **Classic**: 30.1 m, 16 contact ticks, as before. Failed first with the overlay disabled (least 30.1 m).
 - `allied_craft_census`: every scene with two or more fighters in one group, 40,000 ticks each:
 
