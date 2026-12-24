@@ -21,4 +21,4 @@ ring = "=0.17.14"
 # For LAN discovery's sockets: a port shared by every server on a machine
 # (SO_REUSEADDR) and IPv6 sockets that are IPv6 only, set before binding,
 # which `std` cannot do. The version `tokio` and `quinn-udp` already use.
-socket2 = "=0.6.5"
+socket2 = { version = "=0.6.5", features = ["all"] }

@@ -341,6 +341,10 @@ fn bind_shared(addr: SocketAddr) -> io::Result<UdpSocket> {
     };
     let s = Socket::new(domain, Type::DGRAM, Some(Protocol::UDP))?;
     s.set_reuse_address(true)?;
+    // There the first alone does not let two servers hold one port: the
+    // second would not start.
+    #[cfg(target_os = "macos")]
+    s.set_reuse_port(true)?;
     if addr.is_ipv6() {
         s.set_only_v6(true)?;
     }
