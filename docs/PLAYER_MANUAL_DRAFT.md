@@ -646,7 +646,7 @@ Each fault below is one the project's own documents or messages name.
 
 What is still open in this version:
 
-- Nine of the original's Mech chassis are remade. The others fly with the original's models in both presets.
+- Eighteen of the original's Mech chassis are remade. The others fly with the original's models in both presets.
 - Play over the internet has had few real matches. Everyone needs the same version.
 - Some recorded flights still play differently on Linux than on Windows. In a net game or co-op the host decides, so everyone sees the same result.
 - VR has not been tried on Linux.
