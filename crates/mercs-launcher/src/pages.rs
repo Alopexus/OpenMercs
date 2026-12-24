@@ -590,12 +590,19 @@ impl Pages {
         let (progress, orders) = self.transfer.begin(action);
         self.update = Some((
             action,
-            background(move || match (action, offer) {
-                ("apply", Some(offer)) => {
-                    install.update(&[action, &offer.digest], &progress, orders)
+            background(move || {
+                // At the start, after a healthy one: versions before the
+                // last are cleared first. The rest does not depend on it.
+                if by_itself || action == "held" {
+                    let _ = install.tool("mercs-update", &["tidy"]);
                 }
-                _ if by_itself => install.update(&[action, "--unless-held"], &progress, orders),
-                _ => install.update(&[action], &progress, orders),
+                match (action, offer) {
+                    ("apply", Some(offer)) => {
+                        install.update(&[action, &offer.digest], &progress, orders)
+                    }
+                    _ if by_itself => install.update(&[action, "--unless-held"], &progress, orders),
+                    _ => install.update(&[action], &progress, orders),
+                }
             }),
         ));
     }

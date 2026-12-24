@@ -1196,6 +1196,14 @@ fn retire(root: &Path, name: &str) -> Result<()> {
     let _ = fs::remove_dir(dir);
     Ok(())
 }
+/// The versions that are kept: the one in use, the one before it for a way
+/// back, and one that waits to be installed. The others may go.
+fn stale(state: &State, journal: &Journal) -> Vec<String> {
+    let waiting = journal.staged.as_ref().map(|(_, name, _)| name);
+    let kept = [Some(&state.active), state.previous.as_ref(), waiting];
+    let other = |name: &&String| !kept.contains(&Some(*name));
+    journal.owned.iter().filter(other).cloned().collect()
+}
 struct Pending(PathBuf, bool);
 impl Pending {
     fn create(root: &Path) -> Result<Self> {
@@ -1331,7 +1339,7 @@ fn restore(root: &Path, state: &mut State) -> Result<()> {
 }
 fn run() -> Result<u8> {
     let mut args = env::args_os().skip(1);
-    let action=args.next().ok_or("install SOURCE DEST | latest | survey FOLDER | fetch DEST [--from FOLDER] | forget DEST | vouch ROOT | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove | held | cancel")?;
+    let action=args.next().ok_or("install SOURCE DEST | latest | survey FOLDER | fetch DEST [--from FOLDER] | forget DEST | vouch ROOT | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | tidy | remove | held | cancel")?;
     let op = action.to_str().ok_or("command")?;
     if op == "--release-info" {
         // Only public key IDs are reported, never keys or credentials.
@@ -1509,6 +1517,32 @@ fn run() -> Result<u8> {
             verify(&active, &current, &mut Progress::quiet())?;
             state.pending = false;
             save(root, &state)?;
+        }
+        return Ok(0);
+    }
+    // Once a version has proved healthy, those before the last one go. The
+    // launcher asks at each start, so what is held now goes the next time.
+    if op == "tidy" {
+        if state.pending {
+            return Ok(0);
+        }
+        let known = journal.owned.len();
+        journal
+            .owned
+            .retain(|name| *name == state.active || root.join(name).exists());
+        if journal.owned.len() != known {
+            write_record(root, JOURNAL, &journal)?;
+        }
+        let stale = stale(&state, &journal);
+        // Nothing comes back to a stale version, so the installation is not
+        // held while its files are read and deleted: it may start again.
+        drop(writer);
+        #[cfg(not(windows))]
+        drop(cleanup);
+        for name in &stale {
+            if let Err(e) = retire(root, name) {
+                println!("Kept {name} for now: {e}");
+            }
         }
         return Ok(0);
     }
@@ -1837,6 +1871,28 @@ mod tests {
             .collect();
         m.content = hash(&stream);
         (m, stream)
+    }
+
+    #[test]
+    fn the_version_in_use_the_one_before_and_a_waiting_one_are_kept() {
+        let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        let mut state = State {
+            active: "slot-1-3".into(),
+            previous: Some("slot-1-2".into()),
+            ..State::default()
+        };
+        let mut journal = Journal {
+            owned: names(&["slot-1-0", "slot-1-1", "slot-1-2", "slot-1-3", "slot-1-4"]),
+            staged: Some(("slot-1-3".into(), "slot-1-4".into(), String::new())),
+            ..Journal::default()
+        };
+        assert_eq!(stale(&state, &journal), ["slot-1-0", "slot-1-1"]);
+        // A download that was replaced by a later one goes too.
+        journal.staged = None;
+        assert_eq!(stale(&state, &journal).last().unwrap(), "slot-1-4");
+        state.previous = None;
+        journal.owned = names(&["slot-1-3"]);
+        assert!(stale(&state, &journal).is_empty());
     }
 
     #[test]

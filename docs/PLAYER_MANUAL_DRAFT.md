@@ -84,7 +84,7 @@ If a copy cannot be used, the launcher says why and what to do next, and **NEED 
 
 The launcher remembers the folder. Its other pages set the display, soundtrack, game rules, controls, add-ons and multiplayer, and **PLAY IN STEAMVR** starts the game in a headset. **GAME FILES** changes the folder later.
 
-**Updates.** The launcher looks for a new version when it starts, unless you turn that off on its **UPDATES** page. It downloads and checks the update while you play, and **RESTART TO FINISH** installs it. Versions after 1.0.1 show the download's progress and let you pause, resume or cancel it. **ROLL BACK** returns to the version before, though an older version may not read newer saves. You do not need a new setup for that, and a setup does not change an installed copy.
+**Updates.** The launcher looks for a new version when it starts, unless you turn that off on its **UPDATES** page. It downloads and checks the update while you play, and **RESTART TO FINISH** installs it. Versions after 1.0.1 show the download's progress and let you pause, resume or cancel it. **ROLL BACK** returns to the version before, though an older version may not read newer saves. The launcher keeps the version you play and the one before it, about 3 GB each, and removes older ones by itself. You do not need a new setup for that, and a setup does not change an installed copy.
 
 **Messages.** Under **PLAY** the launcher can show a short message from the OpenMercs team: news, or a known fault. The × puts it away. It asks `motd.openmercs.com` when it opens. That address sees your internet address, as any website does, and the launcher sends it nothing else about you or your computer. **Show messages from the OpenMercs team on Home**, on the **UPDATES** page, turns it off.
 
