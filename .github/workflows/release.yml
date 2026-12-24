@@ -158,7 +158,10 @@ jobs:
         run: |
           & $env:PYTHON tools/release/pair.py "$env:RUNNER_TEMP"
           if($LASTEXITCODE){exit 1}
-          & $env:PYTHON tools/release/download_rehearsal.py "$env:RUNNER_TEMP/runtime/mercs-update.exe" "$env:RUNNER_TEMP/packed" "$env:RUNNER_TEMP/download"
+          # A small package: each of its cases copies it, and the real one is 2 GB.
+          & $env:PYTHON tools/release/small_package.py "$env:RUNNER_TEMP/runtime/mercs-update.exe" "$env:RUNNER_TEMP/test.key" $env:SHA windows-x64 "$env:RUNNER_TEMP/small"
+          if($LASTEXITCODE){exit 1}
+          & $env:PYTHON tools/release/download_rehearsal.py "$env:RUNNER_TEMP/runtime/mercs-update.exe" "$env:RUNNER_TEMP/small/new" "$env:RUNNER_TEMP/download" --old "$env:RUNNER_TEMP/small/old"
           if($LASTEXITCODE){exit 1}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -241,15 +244,17 @@ jobs:
         run: |
           set -eu
           "$PYTHON" tools/release/pair.py "$RUNNER_TEMP"
+          # A small package: each case copies it, and the real one is 2 GB.
+          "$PYTHON" tools/release/small_package.py "$RUNNER_TEMP/linux/mercs-update-linux-x64" "$RUNNER_TEMP/test.key" "$SHA" "$TARGET" "$RUNNER_TEMP/small"
           # The setup refuses root, so its own cases run as another user.
           trial=$(mktemp -d /tmp/openmercs-download.XXXXXXXX)
           cp -R --reflink=auto tools/release "$trial/tools"
-          cp -R --reflink=auto "$RUNNER_TEMP/packed" "$trial/packed"
+          cp -R "$RUNNER_TEMP/small" "$trial/small"
           cp "$RUNNER_TEMP/linux/"* "$trial/"
           chown -R nobody:nogroup "$trial"
           cd "$trial"
           setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
-            python3 tools/download_rehearsal.py mercs-update-linux-x64 packed run --setup OpenMercs-Setup-linux-x64.sh
+            python3 tools/download_rehearsal.py mercs-update-linux-x64 small/new run --old small/old --setup OpenMercs-Setup-linux-x64.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rehearsal-linux-x64-${{ needs.verify.outputs.sha }}
