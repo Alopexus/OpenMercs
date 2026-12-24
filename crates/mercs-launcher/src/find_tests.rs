@@ -1,7 +1,8 @@
 use super::*;
 use crate::disc::tests::{EVERY, Kept, archive, disc, kept, scratch, volume};
 
-static GO: AtomicBool = AtomicBool::new(false);
+static GO: std::sync::LazyLock<std::sync::Arc<AtomicBool>> =
+    std::sync::LazyLock::new(Default::default);
 
 fn kind(path: &Path) -> Kind {
     match look(path, &GO) {
@@ -52,7 +53,7 @@ fn an_image_is_known_by_what_is_in_it() {
     }
     let media = dir.join("Media");
     let find = look(&dir.join("game"), &GO).unwrap();
-    let made = bring(&find, &media, &GO).unwrap();
+    let made = bring(&find, &media, &GO, &|_| ()).unwrap();
     assert_eq!(fs::read(made.join("SMK/INTRO.SMK")).unwrap(), b"video");
     fs::remove_dir_all(dir).unwrap();
 }
@@ -98,6 +99,80 @@ fn a_description_leads_to_its_image_and_nowhere_else() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A disc kept as a CUE and its BINs**, one for the whole disc or one for
+/// each track, by whichever file is chosen; also after one was renamed.
+#[test]
+fn a_cue_with_one_bin_or_one_for_each_track() {
+    let dir = scratch("tracks");
+    let data = kept(&disc(&archive("first")), Kept::Whole);
+    let music = vec![9u8; 2352 * 80];
+    let put = |folder: &str, files: &[(&str, &[u8])]| {
+        let folder = dir.join(folder);
+        unpack(&folder, files);
+        folder
+    };
+    let is = |given: PathBuf, image: &str| {
+        let find = look(&given, &GO).unwrap_or_else(|e| panic!("{}: {e:?}", given.display()));
+        let name = find.path().file_name().unwrap().to_ascii_lowercase();
+        assert_eq!(name, std::ffi::OsString::from(image.to_ascii_lowercase()));
+        bring(&find, &dir.join("Media"), &GO, &|_| ()).unwrap();
+    };
+    // One BIN, the music after the game in it.
+    let mut whole = data.clone();
+    whole.extend(&music);
+    let one = put(
+        "one",
+        &[
+            ("TITAN.BIN", &whole),
+            (
+                "titan.CUE",
+                b"file \"Titan.bin\" binary\r\n  TRACK 01 MODE1/2352\r\n  TRACK 02 AUDIO\r\n",
+            ),
+        ],
+    );
+    is(one.join("titan.CUE"), "titan.bin");
+    is(one.join("TITAN.BIN"), "titan.bin");
+    is(one, "titan.bin");
+    // One for each track: the data's need not be the first in the list.
+    let cue = b"\xEF\xBB\xBFFILE \"Mercs (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\nFILE \"mercs (track 1).BIN\" BINARY\n  TRACK 01 MODE1/2352\n";
+    let many = put(
+        "many",
+        &[
+            ("Mercs (Track 1).bin", &data),
+            ("Mercs (Track 2).bin", &music),
+            ("Mercs.cue", cue),
+        ],
+    );
+    for given in ["Mercs.cue", "Mercs (Track 1).bin", "Mercs (Track 2).bin"] {
+        is(many.join(given), "mercs (track 1).bin");
+    }
+    is(many.clone(), "mercs (track 1).bin");
+    // Without the list a track of music is only that.
+    fs::remove_file(many.join("Mercs.cue")).unwrap();
+    assert_eq!(kind(&many.join("Mercs (Track 2).bin")), Kind::OnlyMusic);
+    // Renamed since, one of the two: the only disc image there is meant.
+    let renamed = put(
+        "renamed",
+        &[
+            ("My game.bin", &whole),
+            ("extra.bin", &music),
+            ("image.cue", b"FILE \"IMAGE.BIN\" BINARY\n"),
+        ],
+    );
+    is(renamed.join("image.cue"), "my game.bin");
+    fs::write(
+        renamed.join("another.iso"),
+        kept(&disc(&archive("first")), Kept::Plain),
+    )
+    .unwrap();
+    assert_eq!(
+        kind(&renamed.join("image.cue")),
+        Kind::LargeFileMissing,
+        "which of two?"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// **An install is found from above, from inside and from its own files**,
 /// and stays where it is.
 #[test]
@@ -119,7 +194,10 @@ fn an_installed_copy_is_found_from_near_it() {
             "{}",
             given.display()
         );
-        assert_eq!(bring(&find, &dir.join("Media"), &GO).unwrap(), game);
+        assert_eq!(
+            bring(&find, &dir.join("Media"), &GO, &|_| ()).unwrap(),
+            game
+        );
     }
     assert!(!dir.join("Media").exists(), "nothing was copied");
     fs::remove_dir_all(dir).unwrap();
@@ -144,7 +222,7 @@ fn a_cd_in_a_drive_is_taken_whole() {
     ] {
         let find = look(&given, &GO).unwrap_or_else(|e| panic!("{}: {e:?}", given.display()));
         assert!(matches!(find.place, Place::Disc(_)), "{}", given.display());
-        let made = bring(&find, &dir.join("Media"), &GO).unwrap();
+        let made = bring(&find, &dir.join("Media"), &GO, &|_| ()).unwrap();
         assert_eq!(fs::read(made.join("SMK/INTRO.SMK")).unwrap(), b"video");
         assert_eq!(fs::read(made.join("SKYGND.PAR")).unwrap(), b"sixteen");
         // The copy made is in this folder too: the next look starts clean.
@@ -205,9 +283,11 @@ fn what_cannot_be_used_says_why() {
         (write("empty.iso", b""), Kind::CutShort),
         (write("track02.bin", &vec![9; 2352 * 100]), Kind::OnlyMusic),
         (write("song.mp3", b"ID3 a song"), Kind::OnlyMusic),
-        (write("mercs.zip", b"PK\x03\x04 packed"), Kind::Packed),
-        (write("mercs.7z", b"7z\xBC\xAF\x27\x1C"), Kind::Packed),
-        (write("wrong-name.iso", b"Rar!\x1A\x07\x01\0"), Kind::Packed),
+        (
+            write("mercs.zip", b"PK\x03\x04 packed"),
+            Kind::PackedDamaged,
+        ),
+        (write("mercs.gz", b"\x1F\x8B packed"), Kind::Packed),
         (write("mercs.nrg", &nero), Kind::OtherImage),
         (write("letter.txt", b"Dear all"), Kind::NotADisc),
         (dir.join("nothing"), Kind::Gone),
@@ -286,10 +366,13 @@ fn a_search_finds_what_is_there_and_ends_when_told() {
     );
     let mut near: Vec<_> = found.near.iter().map(|(_, t)| t.kind).collect();
     near.sort_by_key(|k| format!("{k:?}"));
-    assert_eq!(near, [Kind::DosVersion, Kind::Packed, Kind::Unfinished]);
+    assert_eq!(
+        near,
+        [Kind::DosVersion, Kind::PackedDamaged, Kind::Unfinished]
+    );
     assert!(told.borrow().iter().all(|p| p.starts_with(&dir)));
 
-    let stop = AtomicBool::new(false);
+    let stop = Arc::new(AtomicBool::new(false));
     let calls = std::cell::Cell::new(0);
     let some = search(&places, &stop, &|_| {
         calls.set(calls.get() + 1);

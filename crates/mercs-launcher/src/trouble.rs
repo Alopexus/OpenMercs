@@ -30,6 +30,11 @@ pub enum Kind {
     OnlyMusic,
     NotADisc,
     Packed,
+    Locked,
+    Parts,
+    PartMissing,
+    PackedDamaged,
+    TooMuch,
     OtherImage,
     Unfinished,
     LargeFileMissing,
@@ -51,7 +56,7 @@ pub struct Told {
 
 impl Kind {
     #[cfg(test)]
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 25] = [
         Self::NotInHere,
         Self::Gone,
         Self::DosVersion,
@@ -65,6 +70,11 @@ impl Kind {
         Self::OnlyMusic,
         Self::NotADisc,
         Self::Packed,
+        Self::Locked,
+        Self::Parts,
+        Self::PartMissing,
+        Self::PackedDamaged,
+        Self::TooMuch,
         Self::OtherImage,
         Self::Unfinished,
         Self::LargeFileMissing,
@@ -160,8 +170,38 @@ impl Kind {
             Self::Packed => (
                 "packed-file",
                 "This file has to be unpacked first",
-                "Files are packed together in it, and the game may be one of them.",
-                "Unpack it first, then drop the file or folder you get here.",
+                "It is a packed file of a kind that this computer cannot open for OpenMercs.",
+                "Unpack it with the program you use for such files, then drop the file or folder you get here.",
+            ),
+            Self::Locked => (
+                "locked-file",
+                "This file is locked with a password",
+                "OpenMercs cannot look into it and does not ask for passwords.",
+                "Unpack it yourself with its password, then drop the file or folder you get here.",
+            ),
+            Self::Parts => (
+                "one-of-several-parts",
+                "This is one part of several",
+                "The game is packed in several files that belong together, and this computer cannot join them for OpenMercs.",
+                "Unpack the first part with the program you use for such files. It takes the others by itself. Then drop what you get here.",
+            ),
+            Self::PartMissing => (
+                "missing-part",
+                "A part of this packed file is missing",
+                "The game is packed in several files that belong together, and not all of them are here.",
+                "Put all the parts in one folder, with the names they had, then choose the first.",
+            ),
+            Self::PackedDamaged => (
+                "damaged-packed-file",
+                "This packed file is damaged",
+                "OpenMercs began to open it, and part of it is missing or wrong. The copying may have stopped before it was done.",
+                "Copy it again from where you keep it, then try again.",
+            ),
+            Self::TooMuch => (
+                "too-much-in-it",
+                "There is far too much in this file",
+                "It holds much more than a game does, so OpenMercs leaves it closed.",
+                "Unpack it yourself, then drop the game’s folder or disc image here.",
             ),
             Self::OtherImage => (
                 "other-disc-image",

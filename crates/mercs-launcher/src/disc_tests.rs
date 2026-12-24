@@ -190,7 +190,8 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-static GO: AtomicBool = AtomicBool::new(false);
+static GO: std::sync::LazyLock<std::sync::Arc<AtomicBool>> =
+    std::sync::LazyLock::new(Default::default);
 
 type Found = (Image<Cursor<Vec<u8>>>, Folders, Game);
 
@@ -387,6 +388,9 @@ fn a_file_that_is_no_disc_is_known_by_its_first_bytes() {
     let sound = [5u8; 512];
     assert_eq!(looks(&sound, &sound, 2352 * 9000, true), Looks::Music);
     assert_eq!(looks(&sound, &sound, 2352 * 9000 + 7, true), Looks::Other);
+    let silence = [0u8; 512];
+    assert_eq!(looks(&silence, &sound, 2352 * 9000, true), Looks::Music);
+    assert_eq!(looks(&silence, &silence, 2048 * 9001, true), Looks::Broken);
     assert_eq!(looks(&[], &[], 0, true), Looks::CutShort);
 }
 
@@ -399,7 +403,7 @@ fn import_original_titanium_image() {
     let root = scratch("titanium");
     let find = crate::find::look(&path, &GO).unwrap();
     assert_eq!(find.edition, Edition::Titanium);
-    let installed = crate::find::bring(&find, &root, &GO).unwrap();
+    let installed = crate::find::bring(&find, &root, &GO, &|_| ()).unwrap();
     for &(name, ..) in titanium::FILES {
         let data = fs::read(installed.join(name.to_uppercase())).unwrap();
         assert_eq!(titanium::mismatch(name, &data), None, "{name}");
@@ -409,6 +413,9 @@ fn import_original_titanium_image() {
         println!("{dir} files: {count}");
         assert!(count > 0);
     }
-    assert_eq!(crate::find::bring(&find, &root, &GO).unwrap(), installed);
+    assert_eq!(
+        crate::find::bring(&find, &root, &GO, &|_| ()).unwrap(),
+        installed
+    );
     fs::remove_dir_all(root).unwrap();
 }

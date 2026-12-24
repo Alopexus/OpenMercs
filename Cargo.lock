@@ -1535,6 +1535,7 @@ name = "mercs-launcher"
 version = "1.0.1"
 dependencies = [
  "egui",
+ "flate2",
  "image",
  "mercs-master",
  "mercs-net",

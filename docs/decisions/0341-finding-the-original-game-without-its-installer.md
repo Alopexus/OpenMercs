@@ -55,6 +55,7 @@ buttons to choose between before anything was explained.
    game.
 8. **Packed files and other programs' images are recognised and not opened** (ZIP,
    7z, RAR and others; NRG, CDI, CHD, DMG and others). The words say what to do.
+   ZIP, 7z and RAR are opened since [ADR 0343](0343-the-launcher-opens-packed-files.md).
 
 ## What an image cannot do
 

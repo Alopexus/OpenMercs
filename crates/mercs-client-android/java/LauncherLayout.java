@@ -45,7 +45,7 @@ final class LauncherLayout {
             case "Two copies of the game":
                 return "The game is in here more than once. A CD holds it twice. Let OpenMercs on a computer read the CD, then copy the folder it made to the phone.";
             case "Not a ZIP":
-                return "OpenMercs cannot use this file. It is not a ZIP. For a disc image, let OpenMercs on a computer read it, then copy the folder it made to the phone.";
+                return "OpenMercs cannot use this file. It is not a ZIP. For a disc image, a 7z or a RAR, let OpenMercs on a computer read it, then copy the folder it made to the phone.";
             case "File too large or storage full":
                 return "There is not enough room on this phone, or the file is too large. Free some space, then try again.";
             case "Cancelled":

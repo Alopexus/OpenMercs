@@ -13,13 +13,16 @@ OpenMercs reads the game by itself. Give it one of these:
 
 - **The CD.** Put it in the drive, press **FIND MY GAME**, open the drive in the window that comes, and press its Choose or Open button.
 - **A disc image of your CD.** One large file, often ending in .iso, .bin, .img, .mdf or .cdr. The name does not matter: OpenMercs looks inside.
+- **A ZIP, 7z or RAR file** with one of these in it. You do not need to unpack it.
 - **A folder.** The game's folder if you installed it once, or a folder you copied the CD into. A folder above it works too.
+
+If your disc image is several files, such as a .cue and one .bin for each track, choose any of them. Keep them together in one folder.
 
 You can also drop any of them anywhere on the launcher's window.
 
 **SEARCH FOR ME** looks in the likely places: the CD drives, the folders the old installer used, and your Downloads, Desktop and Documents. It does not search the rest of the computer, and you can stop it.
 
-From a CD or an image, OpenMercs copies the files it needs, about 160 MB, into its own folder. You can put the CD away after that. Your own files are never changed.
+From a CD, an image or a packed file, OpenMercs copies the files it needs, about 160 MB, into its own folder. You can put the CD away after that. To open a packed file it needs some room for a moment, up to the size of the disc, and tells you how much. Your own files are never changed.
 
 <a id="which-edition"></a>
 ## Which edition you need
@@ -54,7 +57,7 @@ Then copy the file to the computer you play on and drop it on the launcher.
 <a id="on-a-phone"></a>
 ## On an Android phone
 
-The phone takes the game's folder, or a ZIP of it. It does not read a CD or a disc image.
+The phone takes the game's folder, or a ZIP of it. It does not read a CD, a disc image, a 7z or a RAR file.
 
 The easy way is to let OpenMercs on a computer read your disc first. It keeps its copy in a folder called Media, and GAME FILES shows where. Copy the folder with the long name to the phone, then choose it there.
 
@@ -146,12 +149,44 @@ The file is neither a disc image nor a part of the game. Choose the CD, its disc
 <a id="packed-file"></a>
 ## This file has to be unpacked first
 
-ZIP, 7z and RAR files hold other files packed together. OpenMercs does not open them.
+OpenMercs opens ZIP files on every computer. For 7z and RAR files it asks the computer:
 
-- **ZIP:** on Windows, right-click it and choose Extract All. On a Mac, double-click it. On Linux, choose Extract Here.
-- **7z and RAR:** Windows 11 can extract these with a right-click too. On other systems use a program for packed files.
+- **Windows 11, and Windows 10 kept up to date,** open most of them. An older Windows 10 may not. OpenMercs also uses 7-Zip if you have it.
+- **A Mac** opens most of them.
+- **Linux** needs one of the packages libarchive-tools (bsdtar), 7zip or unrar.
 
-Then drop the folder or the disc image you get on the launcher.
+Your computer could not open this one, or it is a kind of packed file that OpenMercs does not know. Unpack it with the program you use for such files. Then drop the folder or the disc image you get on the launcher.
+
+<a id="locked-file"></a>
+## This file is locked with a password
+
+OpenMercs does not ask for passwords. Unpack the file yourself with its password, then drop the folder or the disc image you get on the launcher.
+
+<a id="one-of-several-parts"></a>
+## This is one part of several
+
+The game is split over several files, with names such as .part1.rar and .part2.rar, .r00 and .r01, or .7z.001 and .7z.002. To join them, OpenMercs needs 7-Zip on Windows, or 7zip or unrar on Linux.
+
+Without it, unpack the first part yourself. The program takes the other parts by itself if they are in the same folder. Then drop what you get on the launcher.
+
+<a id="missing-part"></a>
+## A part of this packed file is missing
+
+Every part is needed, and the names have to be the ones they had. Look at the numbers: one between them is not there, or the first is not, or the last. Copy the missing one into the same folder, then choose the first part.
+
+<a id="damaged-packed-file"></a>
+## This packed file is damaged
+
+Part of the file is missing or wrong, so the game in it is not complete. Most often the copying stopped before it was done.
+
+Copy it again from where you keep it, and compare the sizes. If it still fails, make a new disc image from your CD.
+
+<a id="too-much-in-it"></a>
+## There is far too much in this file
+
+OpenMercs opens a packed file with the game, or a disc of it. This one says that it holds more than 16 GB, or many thousands of files, and OpenMercs leaves such a file closed.
+
+If the game is among other things in it, unpack it yourself and drop only the game's folder or its disc image on the launcher.
 
 <a id="other-disc-image"></a>
 ## OpenMercs cannot open this kind of disc image

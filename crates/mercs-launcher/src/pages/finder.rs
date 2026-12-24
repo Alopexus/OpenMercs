@@ -17,7 +17,8 @@ use std::sync::{
 pub(super) enum Step {
     /// The search is at this place.
     At(PathBuf),
-    Copying,
+    /// What it is doing, in words.
+    Says(String),
     Looked(Findings),
     /// The copy checked, and whether it is one OpenMercs made.
     Checked(Result<(Media, bool), Stopped>),
@@ -115,7 +116,7 @@ fn bring(
     install: &Install,
     path: &Path,
     known: Option<Find>,
-    stop: &AtomicBool,
+    stop: &Arc<AtomicBool>,
     say: &mpsc::Sender<Step>,
 ) -> Result<(Media, bool), Stopped> {
     let find = match known {
@@ -124,9 +125,12 @@ fn bring(
     };
     let copied = !matches!(find.place, Place::Folder(_));
     if copied {
-        let _ = say.send(Step::Copying);
+        let _ = say.send(Step::Says("Copying the game’s files…".into()));
     }
-    let folder = find::bring(&find, &disc::media_root()?, stop)?;
+    let tell = |words| {
+        let _ = say.send(Step::Says(words));
+    };
+    let folder = find::bring(&find, &disc::media_root()?, stop, &tell)?;
     let media = install
         .media(Request::Find(Some(folder)))
         .map_err(Stopped::Client)?;
@@ -242,7 +246,7 @@ impl Pages {
     fn step(&mut self, step: Step) {
         match step {
             Step::At(place) => self.finder.at = middle(&place.display().to_string(), 80),
-            Step::Copying => self.finder.at = "Copying the game’s files…".into(),
+            Step::Says(words) => self.finder.at = words,
             Step::Looked(findings) => {
                 self.finder.job = None;
                 self.finder.searching = false;
@@ -471,7 +475,7 @@ impl Pages {
                             )
                             .on_hover_text(path);
                             ui.label(RichText::new(find.what()).size(14.).color(BODY));
-                            ui.label(RichText::new(find.edition.standing()).size(14.).color(
+                            ui.label(RichText::new(find.standing()).size(14.).color(
                                 if find.edition == disc::Edition::Titanium {
                                     GOOD
                                 } else {
@@ -665,7 +669,7 @@ mod tests {
         pages.dropped(zip.clone());
         assert!(pages.finder.waiting.is_some() && !pages.finder.working());
         client.send(Err("no answer".into())).unwrap();
-        until(&mut pages, |p| kind(p) == Some(Kind::Packed));
+        until(&mut pages, |p| kind(p) == Some(Kind::PackedDamaged));
         assert!(pages.setup == Some(Stage::Folder));
 
         pages.search_in(Places {
@@ -719,6 +723,7 @@ mod tests {
         let image = |name: &str, edition| Find {
             place: Place::Image(PathBuf::from(name)),
             edition,
+            holds: None,
         };
         for (w, h) in [(1280, 720), (960, 640)] {
             let mut host = crate::ui::UiHost::new();
@@ -784,6 +789,7 @@ mod tests {
             let disc = Find {
                 place: Place::Disc(PathBuf::from(r"E:\")),
                 edition: Edition::Titanium,
+                holds: None,
             };
             pages.finder.findings.finds = vec![disc.clone()];
             on_screen(shot(&mut pages, "04-found-one"), "one");
@@ -822,6 +828,42 @@ mod tests {
             };
             shot(&mut pages, "07-ready");
 
+            fresh(&mut pages);
+            let packed = |name: &str, what: &str, room, titanium| Find {
+                place: Place::Packed(name.into()),
+                edition: if titanium {
+                    Edition::Titanium
+                } else {
+                    Edition::Unopened
+                },
+                holds: Some(crate::packed::Holds {
+                    what: what.into(),
+                    room,
+                    titanium,
+                }),
+            };
+            pages.finder.findings.finds = vec![
+                packed(
+                    r"D:\Downloads\Old games.zip",
+                    "In this file: the game’s folder.",
+                    330_000_000,
+                    true,
+                ),
+                packed(
+                    r"D:\Downloads\mercs.7z",
+                    "In this file: a disc image, TITAN_MERCS.mdf.",
+                    771_000_000,
+                    false,
+                ),
+            ];
+            on_screen(shot(&mut pages, "08-found-packed"), "packed");
+            fresh(&mut pages);
+            let (_held, job) = mpsc::channel();
+            pages.finder.job = Some(job);
+            pages.finder.at =
+                "Opening mercs.7z. This takes 602 MB of room for a moment.  45 %".into();
+            shot(&mut pages, "09-opening-packed");
+
             for (n, kind) in Kind::ALL.into_iter().enumerate() {
                 fresh(&mut pages);
                 pages.finder.trouble = Some((
@@ -833,11 +875,13 @@ mod tests {
             }
             pages.finder.trouble.as_mut().unwrap().1.kind = Kind::DosVersion;
             pages.finder.details = true;
-            shot(&mut pages, "31-details");
+            shot(&mut pages, "41-details");
             pages.finder.help = Some("dos-version");
-            shot(&mut pages, "32-help");
+            shot(&mut pages, "42-help");
             pages.finder.help = Some("make-a-disc-image");
-            shot(&mut pages, "33-help-image");
+            shot(&mut pages, "43-help-image");
+            pages.finder.help = Some("packed-file");
+            shot(&mut pages, "44-help-packed");
         }
     }
 }
