@@ -28,7 +28,7 @@ internal sealed partial class Setup : Form {
 #endif
     const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\"+Registration;
     const string InstalledName="OpenMercs-Setup.exe", Bootstrap="mercs-update.exe", Marker=".openmercs-removed";
-    enum Page { Welcome, Notice, Folder, Shortcuts, Progress, Done, Failed, Remove, Repair, Removed, Repaired }
+    enum Page { Welcome, Notice, Folder, Shortcuts, Progress, Done, Failed, Remove, Repair, Removed, Repaired, Missing }
     Page page, retry;
     bool busy, removing, existing, repair, cancelled;
     string package=Here;
@@ -190,7 +190,7 @@ internal sealed partial class Setup : Form {
         if(removing||repair)return;
         var g=e.Graphics;
         var steps=new[]{"WELCOME","NOTICE","FOLDER","SHORTCUTS","INSTALLING"};
-        int current=page==Page.Failed?4:(int)page;
+        int current=page==Page.Failed?4:page==Page.Missing?0:(int)page;
         for(int i=0;i<steps.Length;i++){
             int y=336+32*i;
             if(i==current){
@@ -233,7 +233,14 @@ internal sealed partial class Setup : Form {
         Put(bar,back,27,11,103,50,"CANCEL");
         Put(bar,next,349,9,143,54,"CONTINUE");
         Put(bar,another,128,11,225,50,"CHOOSE ANOTHER FOLDER");
-        another.Click+=(s,e)=>{page=Page.Folder;Render();};
+        another.Click+=(s,e)=>{
+            if(page==Page.Missing){
+                try{Process.Start(ReleasePage);}
+                catch(Exception){MessageBox.Show(this,"Open this page in your browser:\n"+ReleasePage,Text);}
+                return;
+            }
+            page=Page.Folder;Render();
+        };
         AcceptButton=next;CancelButton=back;
         FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
         back.Click+=(s,e)=>{
@@ -252,7 +259,7 @@ internal sealed partial class Setup : Form {
         if(removing||repair){
             root=Here.TrimEnd(Path.DirectorySeparatorChar);
             existing=true;page=modify?Page.Repair:Page.Remove;
-        }
+        }else if(Missing(Here)!=null)page=Page.Missing;
         Render();
     }
     void RefreshField(object sender,EventArgs e){body.Invalidate();}
@@ -277,6 +284,7 @@ internal sealed partial class Setup : Form {
         case Page.Repair:return "REPAIR OPENMERCS";
         case Page.Removed:return "REMOVED";
         case Page.Repaired:return "REPAIRED";
+        case Page.Missing:return "SOME FILES ARE MISSING";
         default:throw new InvalidOperationException();
         }
     }
@@ -318,6 +326,7 @@ internal sealed partial class Setup : Form {
         back.Enabled=back.Visible=true;back.Text="CANCEL";
         next.Visible=next.Enabled=next.MainAction=true;next.Danger=false;next.Text="CONTINUE";
         another.Visible=false;
+        another.Text="CHOOSE ANOTHER FOLDER";another.Width=225;
         back.TabIndex=page==Page.Failed?2:0;next.TabIndex=page==Page.Failed?0:1;another.TabIndex=1;
         int width=133;
         Control focus=next;
@@ -369,10 +378,15 @@ internal sealed partial class Setup : Form {
             break;
         case Page.Failed:
             if(!error.Contains("\n")&&TextRenderer.MeasureText(error,Small).Width<395)Notice(error,false,true);
-            else ReadOnlyBox(52,135,error,true).AccessibleName="Setup error";
-            if(!cancelled)Copy(204,100,retry==Page.Done?"Close the game and launcher before trying again.":"Close the game and launcher before trying again. Your original game and profile are unchanged.");
+            else ReadOnlyBox(52,error.Split('\n').Length>4?215:135,error,true).AccessibleName="Setup error";
+            if(!cancelled)Copy(error.Split('\n').Length>4?284:204,100,retry==Page.Done?"Close the game and launcher before trying again.":"Close the game and launcher before trying again. Your original game and profile are unchanged.");
             back.Text="CLOSE";next.Text="TRY AGAIN";width=130;
             another.Visible=!removing&&!repair&&retry!=Page.Done&&!existing;
+            break;
+        case Page.Missing:
+            ReadOnlyBox(52,330,Missing(Here)??"All the files are here now.",true).AccessibleName="Missing files";
+            back.Text="CLOSE";next.Text="CHECK AGAIN";width=150;
+            another.Text="OPEN RELEASE PAGE";another.Width=190;another.Visible=true;
             break;
         case Page.Remove:
             Notice("Remove OpenMercs from this computer?",true);
@@ -423,14 +437,63 @@ internal sealed partial class Setup : Form {
             var drive=new DriveInfo(Path.GetPathRoot(root));
             if(drive.DriveType==DriveType.Network)throw new IOException("Choose a local drive.");
             existing=CheckDestination(root);
+            if(Missing(Here)!=null)throw new IOException("Some of the files that belong beside this setup are gone. Start the setup again to see which.");
             long bytes=new DirectoryInfo(Here).GetFiles("windows-x64-*.pack").Sum(f=>f.Length);
-            if(bytes==0)throw new IOException("Choose the setup beside the complete signed package.");
             if(!existing)CheckWritable(Path.GetDirectoryName(root));
             if(Directory.Exists(root))CheckWritable(root);
             ShowSpace(bytes,drive.AvailableFreeSpace);
         }catch(Exception e){status.Text=e.Message;}
     }
 
+    // What the release has for Windows beside this setup, by the list in the
+    // package itself, and what of it is not in a folder. A setup got alone has
+    // no list either: then the kinds of file are named, never a number, which
+    // changes from version to version.
+    const string ReleasePage="https://github.com/Alopexus/OpenMercs/releases";
+    sealed class Part { public string Name,Sum; public long Size; }
+    static Part[] Parts(string dir){
+        var list=Path.Combine(dir,"windows-x64.json");
+        if(!Plain(list)||new FileInfo(list).Length>64<<20)return new Part[0];
+        // The parts alone have a name; the signature is the helper's to check.
+        return System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(list),@"\{[^{}\[\]]*\}").Cast<System.Text.RegularExpressions.Match>()
+            .Select(m=>new Part{Name=Field(m.Value,"name"),Sum=Field(m.Value,"sha256"),Size=Whole(Field(m.Value,"size"))})
+            .Where(p=>System.Text.RegularExpressions.Regex.IsMatch(p.Name,@"^windows-x64-\d{4,6}\.pack$")).ToArray();
+    }
+    static string Field(string row,string name){
+        return System.Text.RegularExpressions.Regex.Match(row,"\""+name+"\"\\s*:\\s*\"?([A-Za-z0-9._-]+)").Groups[1].Value;
+    }
+    static long Whole(string digits){long n;return long.TryParse(digits,out n)?n:-1;}
+    static string Missing(string dir){
+        var parts=Parts(dir);
+        var gone=new[]{Bootstrap,"windows-x64.json","windows-x64.sig"}.Where(f=>!Plain(Path.Combine(dir,f))&&(f!=Bootstrap||Same(dir,Here)))
+            .Concat(parts.Where(p=>!Plain(Path.Combine(dir,p.Name))).Select(p=>p.Name)).ToList();
+        if(parts.Length==0&&!gone.Contains("windows-x64.json"))gone.Add("windows-x64.json (this one cannot be read)");
+        if(parts.Length==0)gone.Add("every file named windows-x64- and a number, ending in .pack");
+        var cut=parts.Where(p=>Plain(Path.Combine(dir,p.Name))&&new FileInfo(Path.Combine(dir,p.Name)).Length!=p.Size).Select(p=>p.Name).ToList();
+        if(gone.Count==0&&cut.Count==0)return null;
+        return "The setup needs the other Windows files of the same version beside it.\n"
+            +(gone.Count==0?"":"\nMISSING\n"+String.Join("\n",gone)+"\n")
+            +(cut.Count==0?"":"\nNOT COMPLETE, OR OF ANOTHER VERSION\n"+String.Join("\n",cut)+"\n")
+            +"\nDownload them from the release page, put them in the same folder as this setup, and keep their names:\n"+ReleasePage
+            +"\n\nThe folder looked in:\n"+dir;
+    }
+    // The packs whose bytes are not the release's, looked for only once the
+    // helper has refused the package: it says that one is wrong, not which.
+    static string Damaged(string dir){
+        var bad=Parts(dir).Where(p=>Plain(Path.Combine(dir,p.Name))
+            &&!Same(BitConverter.ToString(Digest(Path.Combine(dir,p.Name))).Replace("-",""),p.Sum)).Select(p=>p.Name).ToList();
+        return bad.Count==0?null:"Some of the setup's files are damaged. Nothing was installed.\n\nDAMAGED\n"+String.Join("\n",bad)
+            +"\n\nDownload them again from the release page into the same folder, in place of the old ones:\n"+ReleasePage;
+    }
+    static void RunWithPackage(string helper,string args,string dir){
+        try{RunHelper(helper,args);}
+        catch(IOException){
+            string said=null;
+            try{said=Damaged(dir);}catch(IOException){}
+            if(said!=null)throw new IOException(said);
+            throw;
+        }
+    }
     static string Quote(string p){return "\""+p.TrimEnd(Path.DirectorySeparatorChar)+"\"";}
     static bool Same(string a,string b){return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
     static bool Plain(string file){
@@ -521,8 +584,8 @@ internal sealed partial class Setup : Form {
         using(var key=Registry.CurrentUser.OpenSubKey(Key))CheckKey(key);
         if(removing)return;
         if(existing!=CheckDestination(root))throw new IOException("The destination changed. Restart setup.");
-        if(!Plain(Path.Combine(package,"windows-x64.json"))||!Plain(Path.Combine(package,"windows-x64.sig"))
-            || !Directory.EnumerateFiles(package,"windows-x64-*.pack").Any(Plain))throw new IOException("Choose a complete signed package.");
+        var missing=Missing(package);
+        if(missing!=null)throw new IOException(missing);
         var installed=Path.Combine(root,InstalledName);
         // In a removed folder the old setup and bootstrap guard nothing; ClearLeftovers replaces them.
         bool left=!existing&&Leftover(root);
@@ -578,6 +641,10 @@ internal sealed partial class Setup : Form {
     }
     async void Advance(){
         if(busy||!next.Enabled)return;
+        if(page==Page.Missing){
+            if(Missing(Here)==null)page=Page.Welcome;
+            Render();return;
+        }
         if(page==Page.Failed){
             page=retry;
             if(page==Page.Repair){Render();return;}
@@ -615,7 +682,7 @@ internal sealed partial class Setup : Form {
                         if(!Removed(root)||File.Exists(Path.Combine(root,"current.json")))await Task.Run(()=>RunHelper(root,"remove"));
                     }else if(repair){
                         BeginWrite("Verifying and restoring the signed package…");
-                        await Task.Run(()=>RunHelper(root,"repair "+Quote(package)));
+                        await Task.Run(()=>RunWithPackage(root,"repair "+Quote(package),package));
                     }else if(existing){
                         if(cancelled)throw new OperationCanceledException("Verification cancelled.");
                         detail.Text="Checking installed files…";
@@ -628,11 +695,11 @@ internal sealed partial class Setup : Form {
                         }
                         if(restore){
                             BeginWrite("Verifying and restoring the signed package…");
-                            await Task.Run(()=>RunHelper(root,"repair "+Quote(package)));
+                            await Task.Run(()=>RunWithPackage(root,"repair "+Quote(package),package));
                         }
                     }else{
                         BeginWrite("Verifying and installing the signed package…");
-                        await Task.Run(()=>{ClearLeftovers();RunHelper(Here,"install "+Quote(Here)+" "+Quote(root));});
+                        await Task.Run(()=>{ClearLeftovers();RunWithPackage(Here,"install "+Quote(Here)+" "+Quote(root),Here);});
                         existing=true;
                     }
                     BeginWrite(removing?"Removing shortcuts…":"Finishing setup…");

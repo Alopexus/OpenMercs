@@ -80,7 +80,44 @@ internal sealed partial class Setup {
             && (string)mock.GetValue("UninstallString")==setup+" --remove"
             && (string)mock.GetValue("ModifyPath")==setup+" --repair",stage+" exact mock registration");
     }
+    // The setup got alone, with some of the package, and with a damaged one.
+    async Task MissingFiles(string install){
+        var packs=Directory.GetFiles(Here,"windows-x64-*.pack").OrderBy(f=>f).ToArray();
+        var all=packs.Concat(new[]{"windows-x64.json","windows-x64.sig"}.Select(f=>Path.Combine(Here,f))).ToArray();
+        string away=Directory.CreateDirectory(Path.Combine(Here,"away")).FullName;
+        Action<string> take=f=>File.Move(f,Path.Combine(away,Path.GetFileName(f)));
+        Action<string> bring=f=>File.Move(Path.Combine(away,Path.GetFileName(f)),f);
+        Expect(packs.Length>1&&Missing(Here)==null,"a whole package misses nothing");
+        foreach(var f in all)take(f);
+        page=Page.Missing;Render();
+        Expect(Said().Contains("windows-x64.json")&&Said().Contains("same folder as this setup")&&Said().Contains(ReleasePage)
+            &&another.Visible&&next.Text=="CHECK AGAIN","I0 a setup alone says what belongs beside it");
+        Shot("I0-alone");
+        foreach(var f in all.Where(f=>f!=packs[1]))bring(f);
+        ProcessDialogKey(Keys.Enter);
+        Expect(page==Page.Missing&&Said().Contains(Path.GetFileName(packs[1]))&&!Said().Contains(Path.GetFileName(packs[0])),"I0 the one pack missing is named");
+        Shot("I0-one");
+        bring(packs[1]);
+        var good=File.ReadAllBytes(packs[1]);
+        File.WriteAllBytes(packs[1],good.Take(good.Length-1).ToArray());
+        ProcessDialogKey(Keys.Enter);
+        Expect(page==Page.Missing&&Said().Contains("NOT COMPLETE"),"I0 a pack cut off is named");
+        Shot("I0-cut");
+        var bad=(byte[])good.Clone();bad[bad.Length/2]^=1;
+        File.WriteAllBytes(packs[1],bad);
+        ProcessDialogKey(Keys.Enter);
+        Expect(page==Page.Welcome&&!another.Visible&&another.Text=="CHOOSE ANOTHER FOLDER","I0 goes on once all are there");
+        string before=root;root=install;
+        page=retry=Page.Shortcuts;
+        await Execute();
+        Expect(page==Page.Failed&&Said().Contains("DAMAGED")&&Said().Contains(Path.GetFileName(packs[1]))&&!File.Exists(Path.Combine(install,"current.json"))
+            &&Registry.CurrentUser.ValueCount==0,"I7 the damaged pack is named and nothing registered ("+Said()+")");
+        Shot("I7-damaged");
+        File.WriteAllBytes(packs[1],good);
+        root=before;existing=false;page=Page.Welcome;Render();
+    }
     async Task Exercise(){
+        await MissingFiles(Path.Combine(Here,"Damaged"));
         string install=Path.Combine(Here,"Métal 世界 "+new string('W',61)+" OpenMercs");
         string desk=Link(Environment.SpecialFolder.DesktopDirectory),start=Link(Environment.SpecialFolder.Programs);
         Expect(ClientSize==new Size(760,520)&&ActiveControl==next,"I1 size and focus");

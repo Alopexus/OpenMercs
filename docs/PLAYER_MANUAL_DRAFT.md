@@ -59,7 +59,7 @@ Where the program looks, in this order:
 
 Download every file listed for your system on the [releases page](https://github.com/Alopexus/OpenMercs/releases) into one folder, and keep their names.
 
-- **Windows.** Run `OpenMercs-Setup.exe` and choose an installation folder. The setup needs all of the downloaded files beside it. The programs have no publisher signature, so Windows may warn you.
+- **Windows.** Run `OpenMercs-Setup.exe` and choose an installation folder. The setup needs all of the downloaded files beside it, and names the ones that are missing. The programs have no publisher signature, so Windows may warn you.
 - **macOS.** Open the `.dmg` with its `.dmgpart` beside it, and start **OpenMercs**. The app is not notarised, so macOS may refuse to open it. Leave your Mac's protections on.
 - **Linux.** Run `bash OpenMercs-Setup-linux-x64.sh` as your normal user. It adds a menu entry.
 - **Android.** Install `OpenMercs.apk`, then see section 5.5.
