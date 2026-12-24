@@ -217,8 +217,16 @@ pub fn exclusive(path: &Path) -> Result<File, String> {
         unsafe extern "C" {
             fn flock(fd: i32, operation: i32) -> i32;
         }
-        // SAFETY: our open file lives through this nonblocking LOCK_EX | LOCK_NB.
-        if unsafe { flock(lock.as_raw_fd(), 2 | 4) } != 0 {
+        // A program being started holds a copy of every open file, and so of
+        // a lock just let go, until it runs: a moment, waited out here.
+        let refused = (0..15).all(|turn| {
+            if turn > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            // SAFETY: our open file lives through this nonblocking LOCK_EX | LOCK_NB.
+            unsafe { flock(lock.as_raw_fd(), 2 | 4) != 0 }
+        });
+        if refused {
             return Err("Another launcher is running.".into());
         }
     }
