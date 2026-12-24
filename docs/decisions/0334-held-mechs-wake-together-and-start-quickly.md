@@ -1,6 +1,6 @@
 # ADR 0334: The held Mechs near one that is hit wake with it, and start quickly (RULE 158 and 159)
 
-Status: built, unflown (2026-12-24). `RULE` versions 158 and 159, **Enhanced's column alone**, one byte each:
+Status: built (2026-12-24), flown on `lut2scn1` (2026-12-25). `RULE` versions 158 and 159, **Enhanced's column alone**, one byte each:
 `Rules::wake_together` (0 `Alone`, 1 `Together`) and `Rules::quick_start` (0 `Cold`, 1 `Quick`). Classic does not change.
 With [ADR 0335](0335-damage-falls-off-with-distance-and-the-ai-answers.md)'s two rules it answers one report.
 
