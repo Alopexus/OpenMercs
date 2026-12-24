@@ -859,7 +859,12 @@ mod tests {
         let folders = candidates_from(None, std::slice::from_ref(&drive));
         assert_eq!(folders.len(), INSTALL_FOLDERS.len());
         assert!(folders[0].is_dir(), "{} is there", folders[0].display());
-        if !cfg!(windows) {
+        // The same folder everywhere, and spelt as it is on the disk where the
+        // disk tells the cases apart: its own affair, whatever the system.
+        std::fs::write(installed.join("mark"), b"x").unwrap();
+        assert!(folders[0].join("mark").is_file());
+        std::fs::create_dir(home.join("Case")).unwrap();
+        if !home.join("cASE").exists() {
             assert_eq!(folders[0], installed);
         }
         assert_eq!(folders[4], drive.join("MERCS"), "absent, named as is");

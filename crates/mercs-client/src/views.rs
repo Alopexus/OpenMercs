@@ -734,7 +734,9 @@ mod tests {
             view.lens.projection(camera::NEAR_PLANE, 4_000_000.0),
             Mat4::perspective(fov_y, 1920.0 / 1080.0, camera::NEAR_PLANE, 4_000_000.0)
         );
-        assert_eq!(view.heading_degrees(), placement.heading_degrees());
+        // Two ways to one arc tangent, which Apple's differs by a bit in.
+        let (ours, its) = (view.heading_degrees(), placement.heading_degrees());
+        assert!((ours - its).abs() < 1e-3, "{ours} and {its}");
         assert_eq!(view.eye_of(eye), eye);
         let rows = [
             [1.0, 0.0, 0.0, 5.0],
